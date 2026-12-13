@@ -26,6 +26,7 @@ class MathApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     final uri = _uri(path);
     final headers = {'Content-Type': 'application/json'};
@@ -33,17 +34,17 @@ class MathApiClient {
     try {
       switch (method) {
         case 'GET':
-          response = await _client.get(uri, headers: headers).timeout(const Duration(seconds: 12));
+          response = await _client.get(uri, headers: headers).timeout(timeout);
           break;
         case 'POST':
           response = await _client
               .post(uri, headers: headers, body: body != null ? jsonEncode(body) : null)
-              .timeout(const Duration(seconds: 12));
+              .timeout(timeout);
           break;
         case 'PATCH':
           response = await _client
               .patch(uri, headers: headers, body: body != null ? jsonEncode(body) : null)
-              .timeout(const Duration(seconds: 12));
+              .timeout(timeout);
           break;
         default:
           throw ApiException('Unsupported HTTP method: $method');
@@ -68,12 +69,12 @@ class MathApiClient {
   }
 
   Future<bool> checkHealth() async {
-    final data = await _request('GET', '/health') as Map<String, dynamic>;
+    final data = await _request('GET', '/health', timeout: const Duration(seconds: 4)) as Map<String, dynamic>;
     return data['status'] == 'ok';
   }
 
   Future<Profile> fetchProfile() async {
-    final data = await _request('GET', '/api/v1/profile') as Map<String, dynamic>;
+    final data = await _request('GET', '/api/v1/profile', timeout: const Duration(seconds: 4)) as Map<String, dynamic>;
     return Profile.fromJson(data);
   }
 

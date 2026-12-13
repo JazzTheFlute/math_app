@@ -16,15 +16,21 @@ String defaultServerUrl() {
     return 'http://127.0.0.1:8000';
   }
   if (defaultTargetPlatform == TargetPlatform.android) {
-    // 10.0.2.2 reaches the host machine from an Android emulator; physical phones can configure LAN/Tailscale IP in Settings.
-    return 'http://10.0.2.2:8000';
+    // Physical phones need the Windows/desktop LAN or Tailscale IP; prompt immediately instead of hanging on 10.0.2.2.
+    return '';
   }
   return 'http://127.0.0.1:8000';
 }
 
+final initialServerUrlProvider = Provider<String?>((ref) => null);
+
 class ServerUrlNotifier extends Notifier<String> {
   @override
   String build() {
+    final preloaded = ref.watch(initialServerUrlProvider);
+    if (preloaded != null && preloaded.trim().isNotEmpty) {
+      return preloaded.trim();
+    }
     _loadSavedUrl();
     return defaultServerUrl();
   }
@@ -50,7 +56,7 @@ final serverUrlProvider = NotifierProvider<ServerUrlNotifier, String>(ServerUrlN
 
 final apiClientProvider = Provider<MathApiClient>((ref) {
   final url = ref.watch(serverUrlProvider);
-  return MathApiClient(baseUrl: url);
+  return MathApiClient(baseUrl: url.isEmpty ? 'http://10.0.2.2:8000' : url);
 });
 
 class ProfileNotifier extends AsyncNotifier<Profile> {
