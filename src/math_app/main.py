@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
+import secrets
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import numpy as np
@@ -13,6 +15,10 @@ from sympy.parsing.sympy_parser import parse_expr
 from math_app.api import router as api_v1_router
 from math_app.db.database import get_session_factory, init_db
 from math_app.engine.progression import ensure_profile, ensure_progress_map
+
+
+def _configured_access_code() -> str:
+    return os.environ.get("MATH_APP_ACCESS_CODE", "").strip()
 
 
 @asynccontextmanager
@@ -25,6 +31,27 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="math_app", version="0.3.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_access_code(request: Request, call_next):
+    expected = _configured_access_code()
+    if expected and request.method != "OPTIONS":
+        path = request.url.path
+        protected = path.startswith("/api/") or path in ("/simplify", "/stats")
+        if protected:
+            provided = request.headers.get("X-Access-Code", "").strip()
+            if not provided:
+                auth_header = request.headers.get("Authorization", "").strip()
+                if auth_header.lower().startswith("bearer "):
+                    provided = auth_header[7:].strip()
+            if not provided or not secrets.compare_digest(provided, expected):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Invalid or missing access code"},
+                )
+    return await call_next(request)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -59,7 +86,9 @@ class StatsResponse(BaseModel):
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+def health() -> dict[str, object]:
+    if _configured_access_code():
+        return {"status": "ok", "auth_required": True}
     return {"status": "ok"}
 
 

@@ -6,6 +6,7 @@ import 'api_client.dart';
 import 'models.dart';
 
 const _serverUrlPrefKey = 'math_app_server_url';
+const _accessCodePrefKey = 'math_app_access_code';
 
 String defaultServerUrl() {
   if (kIsWeb) {
@@ -16,20 +17,21 @@ String defaultServerUrl() {
     return 'http://127.0.0.1:8000';
   }
   if (defaultTargetPlatform == TargetPlatform.android) {
-    // Physical phones need the Windows/desktop LAN or Tailscale IP; prompt immediately instead of hanging on 10.0.2.2.
+    // Physical phones need the cloud or PC LAN/Tailscale URL; prompt immediately instead of hanging on 10.0.2.2.
     return '';
   }
   return 'http://127.0.0.1:8000';
 }
 
 final initialServerUrlProvider = Provider<String?>((ref) => null);
+final initialAccessCodeProvider = Provider<String?>((ref) => null);
 
 class ServerUrlNotifier extends Notifier<String> {
   @override
   String build() {
     final preloaded = ref.watch(initialServerUrlProvider);
     if (preloaded != null && preloaded.trim().isNotEmpty) {
-      return preloaded.trim();
+      return MathApiClient.normalizeServerUrl(preloaded);
     }
     _loadSavedUrl();
     return defaultServerUrl();
@@ -39,12 +41,12 @@ class ServerUrlNotifier extends Notifier<String> {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_serverUrlPrefKey);
     if (saved != null && saved.trim().isNotEmpty) {
-      state = saved.trim();
+      state = MathApiClient.normalizeServerUrl(saved);
     }
   }
 
   Future<void> setUrl(String newUrl) async {
-    final cleaned = newUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final cleaned = MathApiClient.normalizeServerUrl(newUrl);
     if (cleaned.isEmpty) return;
     state = cleaned;
     final prefs = await SharedPreferences.getInstance();
@@ -54,9 +56,46 @@ class ServerUrlNotifier extends Notifier<String> {
 
 final serverUrlProvider = NotifierProvider<ServerUrlNotifier, String>(ServerUrlNotifier.new);
 
+class AccessCodeNotifier extends Notifier<String> {
+  @override
+  String build() {
+    final preloaded = ref.watch(initialAccessCodeProvider);
+    if (preloaded != null && preloaded.trim().isNotEmpty) {
+      return preloaded.trim();
+    }
+    _loadSavedCode();
+    return '';
+  }
+
+  Future<void> _loadSavedCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_accessCodePrefKey);
+    if (saved != null && saved.trim().isNotEmpty) {
+      state = saved.trim();
+    }
+  }
+
+  Future<void> setCode(String newCode) async {
+    final cleaned = newCode.trim();
+    state = cleaned;
+    final prefs = await SharedPreferences.getInstance();
+    if (cleaned.isEmpty) {
+      await prefs.remove(_accessCodePrefKey);
+    } else {
+      await prefs.setString(_accessCodePrefKey, cleaned);
+    }
+  }
+}
+
+final accessCodeProvider = NotifierProvider<AccessCodeNotifier, String>(AccessCodeNotifier.new);
+
 final apiClientProvider = Provider<MathApiClient>((ref) {
   final url = ref.watch(serverUrlProvider);
-  return MathApiClient(baseUrl: url.isEmpty ? 'http://10.0.2.2:8000' : url);
+  final code = ref.watch(accessCodeProvider);
+  return MathApiClient(
+    baseUrl: url.isEmpty ? 'http://10.0.2.2:8000' : url,
+    accessCode: code,
+  );
 });
 
 class ProfileNotifier extends AsyncNotifier<Profile> {

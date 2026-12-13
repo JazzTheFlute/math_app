@@ -13,12 +13,24 @@ class ApiException implements Exception {
 }
 
 class MathApiClient {
-  MathApiClient({required String baseUrl, http.Client? client})
-      : baseUrl = baseUrl.replaceAll(RegExp(r'/+$'), ''),
+  MathApiClient({required String baseUrl, String accessCode = '', http.Client? client})
+      : baseUrl = normalizeServerUrl(baseUrl),
+        accessCode = accessCode.trim(),
         _client = client ?? http.Client();
 
   final String baseUrl;
+  final String accessCode;
   final http.Client _client;
+
+  static String normalizeServerUrl(String raw) {
+    var cleaned = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleaned.isEmpty) return '';
+    if (!cleaned.startsWith('http://') && !cleaned.startsWith('https://')) {
+      final looksLikeIpOrLocal = RegExp(r'^(\d+\.|localhost\b)').hasMatch(cleaned);
+      cleaned = '${looksLikeIpOrLocal ? 'http' : 'https'}://$cleaned';
+    }
+    return cleaned;
+  }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
@@ -26,10 +38,13 @@ class MathApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
-    Duration timeout = const Duration(seconds: 10),
+    Duration timeout = const Duration(seconds: 30),
   }) async {
     final uri = _uri(path);
-    final headers = {'Content-Type': 'application/json'};
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (accessCode.isNotEmpty) 'X-Access-Code': accessCode,
+    };
     late final http.Response response;
     try {
       switch (method) {
@@ -69,12 +84,12 @@ class MathApiClient {
   }
 
   Future<bool> checkHealth() async {
-    final data = await _request('GET', '/health', timeout: const Duration(seconds: 4)) as Map<String, dynamic>;
+    final data = await _request('GET', '/health', timeout: const Duration(seconds: 65)) as Map<String, dynamic>;
     return data['status'] == 'ok';
   }
 
   Future<Profile> fetchProfile() async {
-    final data = await _request('GET', '/api/v1/profile', timeout: const Duration(seconds: 4)) as Map<String, dynamic>;
+    final data = await _request('GET', '/api/v1/profile', timeout: const Duration(seconds: 65)) as Map<String, dynamic>;
     return Profile.fromJson(data);
   }
 

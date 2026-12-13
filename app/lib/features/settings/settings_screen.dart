@@ -14,6 +14,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   late TextEditingController _urlController;
+  late TextEditingController _codeController;
   final TextEditingController _nameController = TextEditingController();
   bool _testingConnection = false;
   String? _connectionStatus;
@@ -24,33 +25,51 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void initState() {
     super.initState();
     _urlController = TextEditingController(text: ref.read(serverUrlProvider));
+    _codeController = TextEditingController(text: ref.read(accessCodeProvider));
   }
 
   @override
   void dispose() {
     _urlController.dispose();
+    _codeController.dispose();
     _nameController.dispose();
     super.dispose();
   }
 
   Future<void> _saveAndTestUrl() async {
-    final url = _urlController.text.trim();
+    final url = MathApiClient.normalizeServerUrl(_urlController.text);
+    final code = _codeController.text.trim();
     if (url.isEmpty) return;
+    _urlController.text = url;
     setState(() {
       _testingConnection = true;
       _connectionStatus = null;
     });
+    await ref.read(accessCodeProvider.notifier).setCode(code);
     await ref.read(serverUrlProvider.notifier).setUrl(url);
     try {
-      final ok = await MathApiClient(baseUrl: url).checkHealth();
-      setState(() => _connectionStatus = ok ? 'Connected to $url' : 'Server responded unexpectedly');
+      final client = MathApiClient(baseUrl: url, accessCode: code);
+      final ok = await client.checkHealth();
+      if (!ok) {
+        setState(() => _connectionStatus = 'Server responded unexpectedly');
+        return;
+      }
+      await client.fetchProfile();
+      setState(() => _connectionStatus = 'Connected to $url');
       ref.invalidate(profileProvider);
       ref.invalidate(topicsProvider);
       ref.invalidate(qotdProvider);
+      ref.invalidate(dueReviewsProvider);
+    } on ApiException catch (err) {
+      if (err.statusCode == 401) {
+        setState(() => _connectionStatus = 'Connected to server, but Access Code is missing or incorrect.');
+      } else {
+        setState(() => _connectionStatus = 'Connection failed: $err');
+      }
     } catch (err) {
       setState(() => _connectionStatus = 'Connection failed: $err');
     } finally {
-      setState(() => _testingConnection = false);
+      if (mounted) setState(() => _testingConnection = false);
     }
   }
 
@@ -100,16 +119,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Backend Server URL', style: Theme.of(context).textTheme.titleMedium),
+                      Text('Backend Server & Access Code', style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 6),
                       const Text(
-                        'Use 127.0.0.1:8000 on Desktop, 10.0.2.2:8000 on Android Emulator, or your desktop/Tailscale IP on your phone.',
+                        'Enter your cloud URL (https://your-app.onrender.com) and personal access code, or your desktop/Tailscale IP.',
                       ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: _urlController,
+                        keyboardType: TextInputType.url,
                         decoration: const InputDecoration(
                           labelText: 'FastAPI Server URL',
+                          hintText: 'https://your-app.onrender.com',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _codeController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Personal Access Code (if set)',
+                          hintText: 'Leave blank for local PC without code',
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -132,7 +163,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       FilledButton.icon(
                         onPressed: _testingConnection ? null : _saveAndTestUrl,
                         icon: const Icon(Icons.sync),
-                        label: Text(_testingConnection ? 'Testing...' : 'Save & Test Connection'),
+                        label: Text(_testingConnection ? 'Testing (up to 60s if waking)...' : 'Save & Test Connection'),
                       ),
                       if (_connectionStatus != null) ...[
                         const SizedBox(height: 8),

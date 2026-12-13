@@ -13,13 +13,18 @@ class Base(DeclarativeBase):
 
 
 def get_database_url() -> str:
-    return os.environ.get("MATH_APP_DATABASE_URL", DEFAULT_DATABASE_URL)
+    url = os.environ.get("MATH_APP_DATABASE_URL", DEFAULT_DATABASE_URL).strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
 
 
 @lru_cache(maxsize=8)
 def get_engine_for_url(url: str) -> Engine:
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    return create_engine(url, connect_args=connect_args, future=True)
+    return create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
 
 
 def get_engine() -> Engine:

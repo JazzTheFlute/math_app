@@ -11,15 +11,18 @@ import 'features/settings/settings_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   String? savedUrl;
+  String? savedCode;
   try {
     final prefs = await SharedPreferences.getInstance();
     savedUrl = prefs.getString('math_app_server_url');
+    savedCode = prefs.getString('math_app_access_code');
   } catch (_) {}
 
   runApp(
     ProviderScope(
       overrides: [
         initialServerUrlProvider.overrideWithValue(savedUrl),
+        initialAccessCodeProvider.overrideWithValue(savedCode),
       ],
       child: const MathAppRoot(),
     ),
@@ -72,6 +75,12 @@ class _ConnectedHomeGate extends ConsumerWidget {
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'If your free cloud server was asleep, waking it up may take 30–60 seconds.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: () {
@@ -80,7 +89,7 @@ class _ConnectedHomeGate extends ConsumerWidget {
                     );
                   },
                   icon: const Icon(Icons.settings),
-                  label: const Text('Change Server URL'),
+                  label: const Text('Change Server / Access Code'),
                 ),
               ],
             ),
@@ -90,6 +99,7 @@ class _ConnectedHomeGate extends ConsumerWidget {
       error: (err, _) => _ConnectionErrorScreen(
         serverUrl: serverUrl,
         error: err.toString(),
+        isAuthError: err is ApiException && err.statusCode == 401,
         onRetry: () => ref.read(profileProvider.notifier).refreshProfile(),
       ),
       data: (profile) => profile.isOnboarded
@@ -107,31 +117,46 @@ class _ServerSetupScreen extends ConsumerStatefulWidget {
 }
 
 class _ServerSetupScreenState extends ConsumerState<_ServerSetupScreen> {
-  final _urlController = TextEditingController(text: 'http://192.168.1.');
+  final _urlController = TextEditingController();
+  final _codeController = TextEditingController();
   bool _testing = false;
   String? _error;
 
   @override
   void dispose() {
     _urlController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
   Future<void> _connect([String? overrideUrl]) async {
-    final raw = (overrideUrl ?? _urlController.text).trim().replaceAll(RegExp(r'/+$'), '');
-    if (raw.isEmpty) return;
+    final raw = MathApiClient.normalizeServerUrl(overrideUrl ?? _urlController.text);
+    final code = _codeController.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = 'Please enter your Server URL first.');
+      return;
+    }
     setState(() {
       _testing = true;
       _error = null;
     });
     try {
-      final ok = await MathApiClient(baseUrl: raw).checkHealth();
+      final client = MathApiClient(baseUrl: raw, accessCode: code);
+      final ok = await client.checkHealth();
       if (!ok) {
         setState(() => _error = 'Server at $raw did not return status ok.');
         return;
       }
+      await client.fetchProfile();
+      await ref.read(accessCodeProvider.notifier).setCode(code);
       await ref.read(serverUrlProvider.notifier).setUrl(raw);
       ref.invalidate(profileProvider);
+    } on ApiException catch (err) {
+      if (err.statusCode == 401) {
+        setState(() => _error = 'This server requires your Personal Access Code (or the code entered was wrong).');
+      } else {
+        setState(() => _error = err.toString());
+      }
     } catch (err) {
       setState(() => _error = err.toString());
     } finally {
@@ -150,16 +175,16 @@ class _ServerSetupScreenState extends ConsumerState<_ServerSetupScreen> {
           child: ListView(
             padding: const EdgeInsets.all(24),
             children: [
-              const Icon(Icons.lan_outlined, size: 52, color: Colors.indigo),
+              const Icon(Icons.cloud_done_outlined, size: 52, color: Colors.indigo),
               const SizedBox(height: 16),
               Text(
-                'Enter your Windows PC Server URL',
+                'Enter Your Math App Server',
                 style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
-                'Start scripts\\start_math_app.bat on your PC and enter the Android (Wi-Fi) or Tailscale URL it prints (for example: http://192.168.1.50:8000 or http://100.x.x.x:8000).',
+                'Paste your cloud web address (e.g. https://your-app.onrender.com) and personal access code, or use a local PC address (e.g. http://192.168.1.50:8000).',
                 style: theme.textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),
@@ -170,7 +195,18 @@ class _ServerSetupScreenState extends ConsumerState<_ServerSetupScreen> {
                 onSubmitted: (_) => _connect(),
                 decoration: const InputDecoration(
                   labelText: 'Server URL',
-                  hintText: 'http://192.168.1.50:8000',
+                  hintText: 'https://your-app.onrender.com',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _codeController,
+                obscureText: true,
+                onSubmitted: (_) => _connect(),
+                decoration: const InputDecoration(
+                  labelText: 'Personal Access Code (if set)',
+                  hintText: 'Required for public cloud servers',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -200,7 +236,7 @@ class _ServerSetupScreenState extends ConsumerState<_ServerSetupScreen> {
               FilledButton.icon(
                 onPressed: _testing ? null : () => _connect(),
                 icon: const Icon(Icons.link),
-                label: Text(_testing ? 'Connecting...' : 'Connect'),
+                label: Text(_testing ? 'Connecting (up to 60s if waking up)...' : 'Connect'),
               ),
             ],
           ),
@@ -214,11 +250,13 @@ class _ConnectionErrorScreen extends StatelessWidget {
   const _ConnectionErrorScreen({
     required this.serverUrl,
     required this.error,
+    required this.isAuthError,
     required this.onRetry,
   });
 
   final String serverUrl;
   final String error;
+  final bool isAuthError;
   final VoidCallback onRetry;
 
   @override
@@ -233,10 +271,12 @@ class _ConnectionErrorScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.cloud_off, size: 56, color: Colors.indigo),
+                Icon(isAuthError ? Icons.lock_outline : Icons.cloud_off, size: 56, color: Colors.indigo),
                 const SizedBox(height: 16),
                 Text(
-                  'Cannot reach backend at $serverUrl',
+                  isAuthError
+                      ? 'Personal Access Code Required'
+                      : 'Cannot reach backend at $serverUrl',
                   style: Theme.of(context).textTheme.titleLarge,
                   textAlign: TextAlign.center,
                 ),
@@ -263,7 +303,7 @@ class _ConnectionErrorScreen extends StatelessWidget {
                         );
                       },
                       icon: const Icon(Icons.settings),
-                      label: const Text('Configure Server URL'),
+                      label: Text(isAuthError ? 'Enter Access Code' : 'Configure Server URL'),
                     ),
                   ],
                 ),

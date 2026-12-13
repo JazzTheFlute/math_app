@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: math-app
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: uvicorn math_app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: MATH_APP_DATABASE_URL
+        sync: false
+      - key: MATH_APP_ACCESS_CODE
+        sync: false

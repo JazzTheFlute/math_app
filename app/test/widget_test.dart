@@ -69,6 +69,35 @@ void main() {
     expect(profile.tierStatus.tier, 'Foundations');
   });
 
+  test('MathApiClient normalizes URLs, sends X-Access-Code, and preserves 401 status', () async {
+    expect(MathApiClient.normalizeServerUrl('math-app.onrender.com/'), 'https://math-app.onrender.com');
+    expect(MathApiClient.normalizeServerUrl('192.168.1.50:8000/'), 'http://192.168.1.50:8000');
+
+    final mockHttp = MockClient((req) async {
+      if (req.headers['X-Access-Code'] != 'secret-pin') {
+        return http.Response(jsonEncode({'detail': 'Invalid or missing access code'}), 401);
+      }
+      return http.Response(jsonEncode({'status': 'ok', 'auth_required': true}), 200);
+    });
+
+    final goodClient = MathApiClient(
+      baseUrl: 'math-app.onrender.com',
+      accessCode: 'secret-pin',
+      client: mockHttp,
+    );
+    expect(await goodClient.checkHealth(), true);
+
+    final badClient = MathApiClient(
+      baseUrl: 'https://math-app.onrender.com',
+      accessCode: 'wrong',
+      client: mockHttp,
+    );
+    await expectLater(
+      badClient.checkHealth(),
+      throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
+    );
+  });
+
   testWidgets('OnboardingScreen shows diagnostic and tier options', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(
