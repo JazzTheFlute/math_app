@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>Math App</title>
   <style>
     :root {
@@ -34,13 +35,14 @@
       }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
-    .container { max-width: 980px; margin: 0 auto; padding: 16px; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .container { max-width: 1020px; margin: 0 auto; padding: 16px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
     .badge { display: inline-block; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--chip); border: 1px solid var(--border); }
     .label { font-size: 12px; font-weight: 600; color: var(--primary); text-transform: uppercase; letter-spacing: 0.03em; }
     .muted { color: var(--muted); font-size: 13px; }
@@ -58,12 +60,279 @@
     .ok { color: var(--ok); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    /* Visual Math Formatting */
+    .math-display { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 1.25rem; line-height: 1.8; overflow-x: auto; padding: 4px 0; }
+    .math-inline { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; font-size: 1.05em; }
+    .mfrac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; font-size: 0.88em; line-height: 1.15; }
+    .mfrac > span:first-child { border-bottom: 1.5px solid currentColor; padding: 0 4px 1px; }
+    .mfrac > span:last-child { padding: 1px 4px 0; }
+    .msqrt { display: inline-flex; align-items: center; vertical-align: middle; }
+    .msqrt-rad { border-top: 1.5px solid currentColor; padding: 0 3px; margin-left: 1px; }
+    .mmat { display: inline-flex; align-items: center; vertical-align: middle; border-left: 2px solid currentColor; border-right: 2px solid currentColor; border-radius: 5px; padding: 2px 7px; margin: 0 3px; }
+    .mmat table { border-collapse: collapse; }
+    .mmat td { padding: 1px 7px; text-align: center; }
+    .mcases { display: inline-flex; align-items: center; vertical-align: middle; border-left: 2px solid currentColor; border-radius: 8px 0 0 8px; padding: 2px 6px; margin: 0 3px; }
+    .mcases-rows { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+    .mbinom { display: inline-flex; align-items: center; vertical-align: middle; margin: 0 2px; }
+    .mbinom-inner { display: inline-flex; flex-direction: column; align-items: center; font-size: 0.82em; line-height: 1.1; padding: 0 2px; }
+    .msum { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; line-height: 1; }
+    .msum-sym { font-size: 1.35em; }
+    .msum-lim { font-size: 0.65em; }
+    .mtext { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 0.9em; }
   </style>
 </head>
 <body>
   <div id="app" class="container">Loading Math App...</div>
   <script>
     const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+    // Read balanced {...} group starting at idx (where str[idx] === '{')
+    function readGroup(str, idx) {
+      if (str[idx] !== "{") {
+        return [str[idx] || "", idx + 1];
+      }
+      let depth = 0, i = idx;
+      while (i < str.length) {
+        if (str[i] === "{") depth++;
+        else if (str[i] === "}") {
+          depth--;
+          if (depth === 0) return [str.slice(idx + 1, i), i + 1];
+        }
+        i++;
+      }
+      return [str.slice(idx + 1), str.length];
+    }
+
+    function renderLatexInner(tex) {
+      let s = String(tex ?? "").trim();
+      s = s.replace(/\\left|\\right|\\!|\\,|\\quad|\\qquad/g, " ");
+      // Handle environments: pmatrix and cases
+      s = s.replace(/\\begin\{pmatrix\}([\s\S]*?)\\end\{pmatrix\}/g, (_, body) => {
+        const rows = body.split("\\\\").map(r => r.trim()).filter(Boolean);
+        const trs = rows.map(r => `<tr>${r.split("&").map(c => `<td>${renderLatexInner(c)}</td>`).join("")}</tr>`).join("");
+        return `<span class="mmat"><table>${trs}</table></span>`;
+      });
+      s = s.replace(/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/g, (_, body) => {
+        const rows = body.split("\\\\").map(r => r.trim()).filter(Boolean);
+        return `<span class="mcases"><span class="mcases-rows">${rows.map(r => `<span>${renderLatexInner(r)}</span>`).join("")}</span></span>`;
+      });
+
+      let out = "";
+      let i = 0;
+      while (i < s.length) {
+        if (s[i] === "\\") {
+          const rest = s.slice(i + 1);
+          const cmdMatch = rest.match(/^([a-zA-Z]+)\s*/);
+          if (cmdMatch) {
+            const cmd = cmdMatch[1];
+            let next = i + 1 + cmdMatch[0].length;
+            if (cmd === "frac") {
+              const [num, n1] = readGroup(s, next);
+              const [den, n2] = readGroup(s, n1);
+              out += `<span class="mfrac"><span>${renderLatexInner(num)}</span><span>${renderLatexInner(den)}</span></span>`;
+              i = n2; continue;
+            }
+            if (cmd === "binom") {
+              const [nVal, n1] = readGroup(s, next);
+              const [rVal, n2] = readGroup(s, n1);
+              out += `<span class="mbinom">(<span class="mbinom-inner"><span>${renderLatexInner(nVal)}</span><span>${renderLatexInner(rVal)}</span></span>)</span>`;
+              i = n2; continue;
+            }
+            if (cmd === "sqrt") {
+              const [arg, n1] = readGroup(s, next);
+              out += `<span class="msqrt">√<span class="msqrt-rad">${renderLatexInner(arg)}</span></span>`;
+              i = n1; continue;
+            }
+            if (cmd === "text" || cmd === "operatorname") {
+              const [txt, n1] = readGroup(s, next);
+              out += `<span class="mtext">${esc(txt)}</span>`;
+              i = n1; continue;
+            }
+            if (cmd === "mathbb") {
+              const [ch, n1] = readGroup(s, next);
+              const map = { E: "𝔼", R: "ℝ", Z: "ℤ", N: "ℕ" };
+              out += `<span>${map[ch] || esc(ch)}</span>`;
+              i = n1; continue;
+            }
+            if (cmd === "pmod") {
+              const [m, n1] = readGroup(s, next);
+              out += ` (mod ${renderLatexInner(m)})`;
+              i = n1; continue;
+            }
+            const symbols = {
+              times: "×", cdot: "·", div: "÷", pm: "±", le: "≤", ge: "≥", ne: "≠",
+              equiv: "≡", mid: "∣", to: "→", implies: "⇒", iff: "⇔", infty: "∞", oo: "∞",
+              theta: "θ", lambda: "λ", pi: "π", Delta: "Δ", sin: "sin", cos: "cos", tan: "tan",
+              log: "log", det: "det", lim: "lim", sum: "∑", int: "∫", max: "max", min: "min",
+              gcd: "gcd", dots: "…", cdots: "⋯", "in": "∈"
+            };
+            if (symbols[cmd]) {
+              out += symbols[cmd];
+              i = next; continue;
+            }
+            out += esc(cmd);
+            i = next; continue;
+          }
+          // Escaped punctuation like \{ \} \%
+          out += esc(s[i + 1] || "");
+          i += 2; continue;
+        }
+        if (s[i] === "^") {
+          const [sup, n1] = readGroup(s, i + 1);
+          out += `<sup>${renderLatexInner(sup)}</sup>`;
+          i = n1; continue;
+        }
+        if (s[i] === "_") {
+          const [sub, n1] = readGroup(s, i + 1);
+          out += `<sub>${renderLatexInner(sub)}</sub>`;
+          i = n1; continue;
+        }
+        if (s[i] === "{" || s[i] === "}") {
+          i++; continue;
+        }
+        out += esc(s[i]);
+        i++;
+      }
+      return out;
+    }
+
+    function renderMathHtml(latex, display = true) {
+      return `<span class="${display ? "math-display" : "math-inline"}">${renderLatexInner(latex)}</span>`;
+    }
+
+    function renderMixedMath(text) {
+      const parts = String(text ?? "").split(/\$([^$]+)\$/g);
+      return parts.map((part, idx) => idx % 2 === 1 ? renderMathHtml(part, false) : esc(part)).join("");
+    }
+
+    function previewInputLatex(raw) {
+      let t = String(raw ?? "").trim();
+      if (!t) return "";
+      t = t.replace(/<=/g, " \\le ").replace(/>=/g, " \\ge ").replace(/\bpi\b/g, "\\pi ")
+           .replace(/sqrt\(([^)]+)\)/g, "\\sqrt{$1}")
+           .replace(/(\d+|[a-zA-Z)])\s*\/\s*(\d+|[a-zA-Z(]+)/g, "\\frac{$1}{$2}")
+           .replace(/\^([a-zA-Z0-9-]+)/g, "^{$1}")
+           .replace(/\*/g, " \\cdot ");
+      return t;
+    }
+
+    function renderConceptSvg(topicId, branch) {
+      const box = (inner) => `<svg viewBox="0 0 320 130" class="w-full" style="max-width:340px;height:auto;display:block;margin:8px 0;background:var(--card);border:1px solid var(--border);border-radius:10px;">${inner}</svg>`;
+      if (topicId === "pythagorean_triangles" || topicId === "trig_foundations") {
+        return box(`
+          <polygon points="50,105 240,105 240,25" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+          <rect x="226" y="91" width="14" height="14" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+          <path d="M 85,105 A 35,35 0 0 0 80,92" fill="none" stroke="var(--warn)" stroke-width="2"/>
+          <text x="92" y="98" fill="var(--text)" font-size="12">θ</text>
+          <text x="140" y="122" fill="var(--text)" font-size="12" text-anchor="middle">${topicId === "trig_foundations" ? "Adjacent (b)" : "Leg a"}</text>
+          <text x="252" y="68" fill="var(--text)" font-size="12">${topicId === "trig_foundations" ? "Opposite" : "Leg b"}</text>
+          <text x="132" y="56" fill="var(--primary)" font-size="12" font-weight="bold">Hypotenuse c</text>
+        `);
+      }
+      if (topicId === "coordinate_geometry" || branch === "algebra") {
+        if (topicId === "quadratic_equations" || topicId === "polynomial_factoring") {
+          return box(`
+            <line x1="20" y1="85" x2="300" y2="85" stroke="var(--muted)" stroke-width="1"/>
+            <line x1="160" y1="15" x2="160" y2="120" stroke="var(--muted)" stroke-width="1"/>
+            <path d="M 75,20 Q 160,135 245,20" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+            <circle cx="105" cy="85" r="4" fill="var(--ok)"/><circle cx="215" cy="85" r="4" fill="var(--ok)"/>
+            <text x="92" y="102" fill="var(--text)" font-size="11">r₁</text>
+            <text x="210" y="102" fill="var(--text)" font-size="11">r₂</text>
+            <text x="166" y="114" fill="var(--muted)" font-size="11">Vertex</text>
+          `);
+        }
+        if (topicId === "linear_inequalities") {
+          return box(`
+            <line x1="25" y1="65" x2="295" y2="65" stroke="var(--muted)" stroke-width="2"/>
+            <line x1="120" y1="65" x2="285" y2="65" stroke="var(--primary)" stroke-width="4"/>
+            <polygon points="285,59 297,65 285,71" fill="var(--primary)"/>
+            <circle cx="120" cy="65" r="6" fill="var(--primary)"/>
+            <text x="115" y="92" fill="var(--text)" font-size="12">x ≥ k</text>
+          `);
+        }
+        return box(`
+          <line x1="25" y1="100" x2="295" y2="100" stroke="var(--muted)" stroke-width="1"/>
+          <line x1="65" y1="15" x2="65" y2="115" stroke="var(--muted)" stroke-width="1"/>
+          <line x1="85" y1="90" x2="255" y2="25" stroke="var(--primary)" stroke-width="2.5"/>
+          <line x1="115" y1="78" x2="215" y2="78" stroke="var(--warn)" stroke-dasharray="4" stroke-width="1.5"/>
+          <line x1="215" y1="78" x2="215" y2="40" stroke="var(--ok)" stroke-dasharray="4" stroke-width="1.5"/>
+          <circle cx="115" cy="78" r="4" fill="var(--primary)"/><circle cx="215" cy="40" r="4" fill="var(--primary)"/>
+          <text x="165" y="93" fill="var(--warn)" font-size="11" text-anchor="middle">Δx (run)</text>
+          <text x="225" y="62" fill="var(--ok)" font-size="11">Δy (rise)</text>
+        `);
+      }
+      if (branch === "calculus") {
+        if (topicId === "integration_series") {
+          return box(`
+            <line x1="25" y1="105" x2="295" y2="105" stroke="var(--muted)" stroke-width="1"/>
+            <path d="M 80,105 L 80,75 Q 160,25 230,45 L 230,105 Z" fill="var(--primary)" opacity="0.22"/>
+            <path d="M 40,95 Q 160,20 275,55" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+            <text x="76" y="120" fill="var(--text)" font-size="11">a</text>
+            <text x="226" y="120" fill="var(--text)" font-size="11">b</text>
+            <text x="155" y="82" fill="var(--primary)" font-size="12" font-weight="bold" text-anchor="middle">∫ f(x) dx</text>
+          `);
+        }
+        return box(`
+          <line x1="25" y1="105" x2="295" y2="105" stroke="var(--muted)" stroke-width="1"/>
+          <path d="M 45,100 Q 160,90 265,22" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+          <line x1="100" y1="95" x2="255" y2="25" stroke="var(--warn)" stroke-width="2"/>
+          <circle cx="175" cy="61" r="4.5" fill="var(--ok)"/>
+          <text x="182" y="82" fill="var(--warn)" font-size="11">Tangent slope = f'(x)</text>
+        `);
+      }
+      if (branch === "linear_algebra") {
+        return box(`
+          <polygon points="80,100 185,100 225,35 120,35" fill="var(--primary)" opacity="0.18" stroke="var(--primary)" stroke-width="1.5"/>
+          <line x1="80" y1="100" x2="185" y2="100" stroke="var(--ok)" stroke-width="2.5"/>
+          <line x1="80" y1="100" x2="120" y2="35" stroke="var(--warn)" stroke-width="2.5"/>
+          <text x="130" y="116" fill="var(--ok)" font-size="11">v₁ = (a, c)</text>
+          <text x="155" y="68" fill="var(--primary)" font-size="12" font-weight="bold">Area = |det(A)|</text>
+        `);
+      }
+      if (branch === "olympiad") {
+        return box(`
+          <circle cx="105" cy="65" r="42" fill="none" stroke="var(--primary)" stroke-width="2"/>
+          <text x="105" y="34" fill="var(--text)" font-size="11" text-anchor="middle">0</text>
+          <text x="138" y="69" fill="var(--text)" font-size="11">2</text>
+          <text x="105" y="102" fill="var(--text)" font-size="11" text-anchor="middle">4</text>
+          <text x="68" y="69" fill="var(--text)" font-size="11">5</text>
+          <text x="235" y="55" fill="var(--text)" font-size="12" text-anchor="middle">Clock (mod m)</text>
+          <text x="235" y="75" fill="var(--primary)" font-size="12" text-anchor="middle">a ≡ b (mod m)</text>
+        `);
+      }
+      return box(`
+        <rect x="40" y="38" width="240" height="24" rx="5" fill="none" stroke="var(--border)" stroke-width="1.5"/>
+        <rect x="40" y="38" width="150" height="24" rx="5" fill="var(--primary)" opacity="0.3"/>
+        <text x="160" y="92" fill="var(--muted)" font-size="12" text-anchor="middle">Visualizing parts of a whole / structure</text>
+      `);
+    }
+
+    function renderRatingChartSvg(points) {
+      if (!points || points.length < 2) {
+        return `<div class="muted">Solve at least 2 questions to plot your rating trend.</div>`;
+      }
+      const w = 640, h = 190, padL = 44, padR = 16, padT = 16, padB = 26;
+      const ratings = points.map(p => p.rating);
+      const minR = Math.max(0, Math.floor((Math.min(...ratings) - 80) / 100) * 100);
+      const maxR = Math.max(minR + 300, Math.ceil((Math.max(...ratings) + 80) / 100) * 100);
+      const xAt = (i) => padL + (i / (points.length - 1)) * (w - padL - padR);
+      const yAt = (r) => padT + (1 - (r - minR) / (maxR - minR)) * (h - padT - padB);
+      const pathD = points.map((p, i) => `${i === 0 ? "M" : "L"} ${xAt(i).toFixed(1)},${yAt(p.rating).toFixed(1)}`).join(" ");
+      const tierLines = [600, 1200, 1800, 2400].filter(v => v >= minR && v <= maxR);
+      return `
+        <svg viewBox="0 0 ${w} ${h}" class="w-full" style="width:100%;height:auto;display:block;">
+          ${tierLines.map(v => `
+            <line x1="${padL}" y1="${yAt(v)}" x2="${w - padR}" y2="${yAt(v)}" stroke="var(--border)" stroke-dasharray="4" stroke-width="1"/>
+            <text x="4" y="${yAt(v) + 4}" fill="var(--muted)" font-size="11">${v}</text>
+          `).join("")}
+          <text x="4" y="${padT + 8}" fill="var(--muted)" font-size="11">${maxR}</text>
+          <text x="4" y="${h - padB}" fill="var(--muted)" font-size="11">${minR}</text>
+          <path d="${pathD}" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+          ${points.map((p, i) => `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(p.rating).toFixed(1)}" r="3.5" fill="${p.is_correct ? "var(--ok)" : "var(--err)"}"/>`).join("")}
+        </svg>
+      `;
+    }
 
     async function api(method, path, body) {
       const res = await fetch(path, {
@@ -83,10 +352,11 @@
       topics: [],
       qotd: null,
       dueReviews: [],
-      tab: "dashboard", // dashboard | tree | settings
+      analytics: null,
+      tab: "dashboard", // dashboard | tree | analytics | settings
       error: null,
-      placement: null, // { session_id, step, max_steps, estimated_rating, tier_status, question, last_feedback, last_is_correct }
-      quiz: null, // { mode: "practice"|"qotd"|"review", question, feedback, showHint, revealedSolution, showExplainer, detail }
+      placement: null,
+      quiz: null,
       explainerDetail: null,
       explainerSteps: 1,
       sandboxOp: "simplify",
@@ -101,14 +371,16 @@
       try {
         const profile = await api("GET", "/api/v1/profile");
         state.profile = profile;
-        const [topics, qotd, dueReviews] = await Promise.all([
+        const [topics, qotd, dueReviews, analytics] = await Promise.all([
           api("GET", "/api/v1/topics"),
           api("GET", "/api/v1/qotd"),
-          api("GET", "/api/v1/review/due")
+          api("GET", "/api/v1/review/due"),
+          api("GET", "/api/v1/analytics")
         ]);
         state.topics = topics;
         state.qotd = qotd;
         state.dueReviews = dueReviews;
+        state.analytics = analytics;
       } catch (e) {
         state.error = e.message;
       }
@@ -241,7 +513,17 @@
       } catch (e) { state.error = e.message; render(); }
     }
 
-    function insertSym(id, tok) {
+    function updateInputPreview(inputId, previewId) {
+      const el = document.getElementById(inputId);
+      const pv = document.getElementById(previewId);
+      if (!el || !pv) return;
+      const tex = previewInputLatex(el.value);
+      if (!tex) { pv.style.display = "none"; pv.innerHTML = ""; return; }
+      pv.style.display = "block";
+      pv.innerHTML = `<span class="muted">Preview: </span>${renderMathHtml(tex, false)}`;
+    }
+
+    function insertSym(id, tok, previewId) {
       const el = document.getElementById(id);
       if (!el) return;
       const start = el.selectionStart ?? el.value.length;
@@ -249,6 +531,7 @@
       el.value = el.value.slice(0, start) + tok + el.value.slice(end);
       el.focus();
       el.setSelectionRange(start + tok.length, start + tok.length);
+      if (previewId) updateInputPreview(id, previewId);
     }
 
     function renderConceptCard(detail, inline) {
@@ -263,15 +546,16 @@
             </div>
             ${!inline ? `<button onclick="state.explainerDetail=null;render()">Back</button>` : ""}
           </div>
+          ${renderConceptSvg(g.topic_id, g.branch)}
           <div class="box"><strong>Core Intuition</strong><div>${esc(g.intuition)}</div></div>
           <div class="box">
             <strong>Key Rules</strong>
-            ${g.rules_latex.map(r => `<div class="mono" style="margin-top:6px;">${esc(r)}</div>`).join("")}
+            ${g.rules_latex.map(r => `<div style="margin-top:6px;">${renderMathHtml(r)}</div>`).join("")}
           </div>
           <div class="box">
-            <strong>Worked Example:</strong> ${esc(g.worked_example_problem)}
+            <strong>Worked Example:</strong> ${renderMixedMath(g.worked_example_problem)}
             ${g.worked_example_steps.slice(0, shown).map((st, idx) => `
-              <div style="margin-top:8px;"><strong>Step ${idx + 1}:</strong> ${esc(st.explanation)}<div class="mono">${esc(st.math_latex)}</div></div>
+              <div style="margin-top:8px;"><strong>Step ${idx + 1}:</strong> ${esc(st.explanation)}<div>${renderMathHtml(st.math_latex)}</div></div>
             `).join("")}
             ${shown < g.worked_example_steps.length ? `<div style="margin-top:10px;"><button onclick="state.explainerSteps++;render()">Reveal Next Step</button></div>` : ""}
           </div>
@@ -292,7 +576,7 @@
               <button class="primary" onclick="runSandbox()">Run</button>
             </div>
             ${state.sandboxErr ? `<div class="err" style="margin-top:8px;">${esc(state.sandboxErr)}</div>` : ""}
-            ${state.sandboxRes ? `<div style="margin-top:8px;">Result (${esc(state.sandboxRes.operation)}): <span class="mono" style="font-weight:700;">${esc(state.sandboxRes.result)}</span></div>` : ""}
+            ${state.sandboxRes ? `<div style="margin-top:8px;">Result (${esc(state.sandboxRes.operation)}): ${renderMathHtml(state.sandboxRes.result_latex)} <span class="muted mono">(${esc(state.sandboxRes.result)})</span></div>` : ""}
           </div>
         </div>
       `;
@@ -318,8 +602,10 @@
               <div class="progress"><div style="width:${(pl.step / pl.max_steps) * 100}%"></div></div>
               ${pl.last_feedback ? `<div class="box">Previous: ${esc(pl.last_feedback)}</div>` : ""}
               <div class="label" style="margin-top:12px;">${esc(pl.question.tier)} • ${esc(pl.question.topic_title)}</div>
-              <h2 style="margin-top:6px;">${esc(pl.question.prompt_text)}</h2>
-              <input id="plAns" type="text" placeholder="Enter answer..." onkeydown="if(event.key==='Enter')submitPlacement('submit')" />
+              <div style="margin:10px 0;">${renderMathHtml(pl.question.prompt_latex)}</div>
+              <div class="muted" style="margin-bottom:8px;">${esc(pl.question.prompt_text)}</div>
+              <input id="plAns" type="text" placeholder="Enter answer..." oninput="updateInputPreview('plAns','plPrev')" onkeydown="if(event.key==='Enter')submitPlacement('submit')" />
+              <div id="plPrev" class="box" style="display:none;"></div>
               <div class="row" style="margin-top:12px;">
                 <button class="primary" onclick="submitPlacement('submit')">Submit Answer</button>
                 <button onclick="submitPlacement('idk')">I haven't learned this yet</button>
@@ -386,18 +672,20 @@
                 <span class="badge">Streak ${streak} / ${target}</span>
               </div>
               <div class="progress"><div style="width:${Math.min(100, (streak / target) * 100)}%"></div></div>
-              <h2 style="margin-top:10px;">${esc(q.prompt_text)}</h2>
+              <div style="margin:12px 0 4px;">${renderMathHtml(q.prompt_latex)}</div>
+              <div class="muted">${esc(q.prompt_text)}</div>
               ${qotdDone ? `
                 <div class="box">
                   <div class="${qz.qotdObj.is_correct ? "ok" : "err"}">${qz.qotdObj.is_correct ? "Solved Today!" : "Attempted Today"}</div>
-                  <div>Your answer: <span class="mono">${esc(qz.qotdObj.submitted_answer)}</span> • Expected: <span class="mono">${esc(qz.qotdObj.expected_answer)}</span></div>
+                  <div>Your answer: <span class="mono">${esc(qz.qotdObj.submitted_answer)}</span> • Expected: ${renderMathHtml(qz.qotdObj.expected_latex, false)}</div>
                   <ul style="margin:6px 0 0 18px;">${qz.qotdObj.solution_steps.map(s => `<li>${esc(s)}</li>`).join("")}</ul>
                 </div>
               ` : (!qz.feedback ? `
-                <div class="symbar" style="margin-top:12px;">
-                  ${["^","/","sqrt(","(",")","<=",">=",",","-"].map(sym => `<button onclick="insertSym('qAns','${sym}')">${esc(sym)}</button>`).join("")}
+                <div class="symbar" style="margin-top:14px;">
+                  ${["^","/","sqrt(","(",")","<=",">=","pi",",","-"].map(sym => `<button onclick="insertSym('qAns','${sym}','qPrev')">${esc(sym)}</button>`).join("")}
                 </div>
-                <input id="qAns" type="text" placeholder="Enter answer (e.g. 3/4, (x-2)(x+3), x >= -3)" onkeydown="if(event.key==='Enter')submitQuiz()" />
+                <input id="qAns" type="text" placeholder="Enter answer (e.g. 3/4, (x-2)(x+3), x >= -3)" oninput="updateInputPreview('qAns','qPrev')" onkeydown="if(event.key==='Enter')submitQuiz()" />
+                <div id="qPrev" class="box" style="display:none;"></div>
                 <div class="row" style="margin-top:12px;">
                   <button class="primary" onclick="submitQuiz()">Submit Answer</button>
                   <button onclick="state.quiz.showHint=!state.quiz.showHint;render()">${qz.showHint ? "Hide Hint" : "Hint"}</button>
@@ -405,11 +693,11 @@
                 </div>
               ` : "")}
               ${qz.showHint && q.hint && !qz.feedback ? `<div class="box">Hint: ${esc(q.hint)}</div>` : ""}
-              ${qz.revealedSolution && !qz.feedback ? `<div class="box"><strong>Solution (streak forfeited for this question):</strong> <span class="mono">${esc(qz.revealedSolution.expected_answer)}</span><ul style="margin:6px 0 0 18px;">${qz.revealedSolution.solution_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>` : ""}
+              ${qz.revealedSolution && !qz.feedback ? `<div class="box"><strong>Solution (streak forfeited for this question):</strong> ${renderMathHtml(qz.revealedSolution.expected_latex, false)}<ul style="margin:6px 0 0 18px;">${qz.revealedSolution.solution_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>` : ""}
               ${qz.feedback ? `
                 <div class="box">
                   <div class="${qz.feedback.is_correct ? "ok" : "err"}">${esc(qz.feedback.feedback_message)}</div>
-                  <div style="margin-top:6px;">Expected: <span class="mono">${esc(qz.feedback.expected_answer)}</span></div>
+                  <div style="margin-top:6px;">Expected: ${renderMathHtml(qz.feedback.expected_latex, false)} <span class="muted mono">(${esc(qz.feedback.expected_answer)})</span></div>
                   <div class="muted" style="margin-top:4px;">${esc(qz.feedback.tier_status.sub_level)} (${Math.round(qz.feedback.rating_before)} → ${Math.round(qz.feedback.rating_after)}) • ${esc(qz.feedback.tier_status.academic_equivalent)}</div>
                   ${qz.feedback.advanced_to_topic_id ? `<div class="ok" style="margin-top:8px;">Topic Mastered! Advancing to: ${esc(qz.feedback.next_topic_title)}</div>` : ""}
                   <ul style="margin:8px 0 0 18px;">${qz.feedback.solution_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ul>
@@ -438,10 +726,53 @@
           <div class="row">
             <button class="${state.tab==="dashboard"?"primary":""}" onclick="state.tab='dashboard';render()">Dashboard</button>
             <button class="${state.tab==="tree"?"primary":""}" onclick="state.tab='tree';render()">Skill Tree</button>
+            <button class="${state.tab==="analytics"?"primary":""}" onclick="state.tab='analytics';render()">Analytics</button>
             <button class="${state.tab==="settings"?"primary":""}" onclick="state.tab='settings';render()">Settings</button>
           </div>
         </div>
       `;
+
+      if (state.tab === "analytics") {
+        const an = state.analytics || { total_attempts: 0, total_correct: 0, accuracy_pct: 0, rating_history: [], branch_stats: [], recent_mistakes: [] };
+        const clearedCount = state.topics.filter(t => t.mastered || t.placed_cleared).length;
+        root.innerHTML = errBanner + nav + `
+          <div class="grid-4" style="margin-bottom:14px;">
+            <div class="card" style="margin:0;"><div class="muted">Attempts</div><h2>${an.total_attempts}</h2></div>
+            <div class="card" style="margin:0;"><div class="muted">Accuracy</div><h2>${an.accuracy_pct}%</h2></div>
+            <div class="card" style="margin:0;"><div class="muted">Topics Cleared</div><h2>${clearedCount} / ${state.topics.length}</h2></div>
+            <div class="card" style="margin:0;"><div class="muted">Rating</div><h2>${Math.round(tier.rating)}</h2></div>
+          </div>
+          <div class="card">
+            <h3>Rating History (Recent ${an.rating_history.length} Attempts)</h3>
+            ${renderRatingChartSvg(an.rating_history)}
+          </div>
+          <div class="grid-2">
+            <div class="card">
+              <h3>Accuracy by Branch</h3>
+              ${an.branch_stats.map(b => `
+                <div style="margin-bottom:10px;">
+                  <div class="between"><span class="label">${esc(b.branch)}</span><span class="muted">${b.accuracy_pct}% (${b.correct}/${b.attempts}) • ${b.mastered_count}/${b.total_count} cleared</span></div>
+                  <div class="progress"><div style="width:${b.accuracy_pct}%"></div></div>
+                </div>
+              `).join("")}
+            </div>
+            <div class="card">
+              <h3>Recent Mistakes (${an.recent_mistakes.length})</h3>
+              ${an.recent_mistakes.length === 0 ? `<div class="muted">No missed questions recorded yet!</div>` : an.recent_mistakes.slice(0, 8).map(m => `
+                <div class="box">
+                  <div class="between">
+                    <span class="label">${esc(m.topic_title)} (${esc(m.mode)})</span>
+                    <button style="padding:3px 9px;font-size:12px;" onclick="openExplainer('${m.topic_id}', false)">Explain</button>
+                  </div>
+                  <div style="margin:6px 0;">${renderMathHtml(m.prompt_latex, false)}</div>
+                  <div class="muted">Yours: <span class="err mono">${esc(m.submitted_answer)}</span> • Expected: <span class="ok mono">${esc(m.expected_answer)}</span></div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+        return;
+      }
 
       if (state.tab === "settings") {
         root.innerHTML = errBanner + nav + `

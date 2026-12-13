@@ -131,7 +131,7 @@ def gen_limits_derivatives(rng: random.Random, c: float) -> GeneratedQuestion:
             "Apply the power rule d/dx(x^n) = n*x^(n-1) term by term.",
             f"Derivative = {ans_str}.",
         ]
-    elif c < 0.8:
+    elif c < 0.72:
         k = rng.randint(2, 5)
         a = _nz(rng, -4, 5)
         fn = rng.choice([sp.sin, sp.cos, sp.exp])
@@ -144,6 +144,31 @@ def gen_limits_derivatives(rng: random.Random, c: float) -> GeneratedQuestion:
         steps = [
             f"Apply the chain rule with inner derivative d/dx({k}x) = {k}.",
             f"Result = {ans_str}.",
+        ]
+    elif c < 0.86 and rng.random() < 0.5:
+        k = rng.randint(2, 4)
+        fn = rng.choice([sp.sin, sp.exp])
+        expr = x * fn(k * x)
+        deriv = sp.diff(expr, x)
+        prompt_text = f"Using the product rule, find d/dx of {sp.sstr(expr)}."
+        prompt_latex = rf"\text{{Find }} \frac{{d}}{{dx}}\!\left({sp.latex(expr)}\right)."
+        ans_str = sp.sstr(deriv)
+        ans_latex = sp.latex(deriv)
+        steps = [
+            "Apply product rule (fg)' = f'g + fg' with f(x) = x.",
+            f"Derivative = {ans_str}.",
+        ]
+    elif c >= 0.86 and rng.random() < 0.45:
+        k = rng.randint(2, 9)
+        m = rng.randint(1, 5)
+        ans_val = sp.Rational(k, m)
+        prompt_text = f"Evaluate the limit as x -> 0: sin({k}*x) / ({m}*x)"
+        prompt_latex = rf"\lim_{{x \to 0}} \frac{{\sin({k}x)}}{{{m}x}}"
+        ans_str = sp.sstr(ans_val)
+        ans_latex = sp.latex(ans_val)
+        steps = [
+            f"Use lim_(u -> 0) sin(u)/u = 1 by rewriting ({k}/{m}) * (sin({k}x)/({k}x)).",
+            f"Limit = {ans_str}.",
         ]
     else:
         # Removable discontinuity limit (x - r1)(x + r2) / (x - r1) as x -> r1
@@ -169,7 +194,7 @@ def gen_limits_derivatives(rng: random.Random, c: float) -> GeneratedQuestion:
         answer_type="expression",
         expected_answer=ans_str,
         expected_latex=ans_latex,
-        hint="Use power/chain rules for derivatives, or factor and cancel removable holes for limits.",
+        hint="Use power/product/chain rules for derivatives, or factor/use sin(u)/u -> 1 for limits.",
         solution_steps=steps,
     )
 
@@ -339,7 +364,7 @@ def gen_probability_distributions(rng: random.Random, c: float) -> GeneratedQues
 
 
 def gen_olympiad_number_theory(rng: random.Random, c: float) -> GeneratedQuestion:
-    if c < 0.5:
+    if c < 0.35:
         p = rng.choice([5, 7, 11, 13])
         base = rng.randint(2, p - 1)
         exp = rng.randint(15, 40)
@@ -350,6 +375,27 @@ def gen_olympiad_number_theory(rng: random.Random, c: float) -> GeneratedQuestio
             f"By Fermat's Little Theorem, {base}^{p - 1} ≡ 1 (mod {p}).",
             f"Reduce exponent {exp} mod {p - 1}: {exp} = ({exp // (p - 1)})({p - 1}) + {exp % (p - 1)}.",
             f"Compute {base}^{exp % (p - 1)} mod {p} = {rem}.",
+        ]
+    elif c < 0.65 and rng.random() < 0.5:
+        n = rng.choice([30, 50, 75, 100, 125, 130])
+        zeros = n // 5 + n // 25 + n // 125
+        rem = zeros
+        prompt_text = f"How many trailing zeros does {n}! end with in base 10?"
+        prompt_latex = rf"\text{{Find the number of trailing zeros in }} {n}!."
+        steps = [
+            f"Count factors of 5 using Legendre's formula: floor({n}/5) + floor({n}/25) + floor({n}/125).",
+            f"{n // 5} + {n // 25} + {n // 125} = {zeros}.",
+        ]
+    elif c >= 0.7 and rng.random() < 0.5:
+        m1, m2 = rng.choice([(3, 5), (4, 7), (5, 7)])
+        x0 = rng.randint(1, m1 * m2 - 1)
+        a, b = x0 % m1, x0 % m2
+        rem = x0
+        prompt_text = f"Find the smallest non-negative integer x such that x ≡ {a} (mod {m1}) and x ≡ {b} (mod {m2})."
+        prompt_latex = rf"\text{{Solve }} \begin{{cases}} x \equiv {a} \pmod{{{m1}}} \\ x \equiv {b} \pmod{{{m2}}} \end{{cases}}\ (0 \le x < {m1 * m2})."
+        steps = [
+            f"Check values congruent to {b} (mod {m2}) until one leaves remainder {a} mod {m1}.",
+            f"Smallest solution in 0..{m1 * m2 - 1} is x = {x0}.",
         ]
     else:
         p = rng.choice([7, 11, 13, 17])
@@ -372,13 +418,13 @@ def gen_olympiad_number_theory(rng: random.Random, c: float) -> GeneratedQuestio
         answer_type="number",
         expected_answer=str(rem),
         expected_latex=str(rem),
-        hint="Use Fermat's Little Theorem (a^(p-1) ≡ 1 mod p) to reduce exponents or multiply by the modular inverse.",
+        hint="Use Fermat's Little Theorem, Legendre's p-adic valuation, or Chinese Remainder Theorem.",
         solution_steps=steps,
     )
 
 
 def gen_olympiad_inequalities(rng: random.Random, c: float) -> GeneratedQuestion:
-    if c < 0.55:
+    if c < 0.4:
         k = rng.choice([4, 9, 16, 25, 36])
         sq = int(math.isqrt(k))
         ans = 2 * sq
@@ -388,12 +434,32 @@ def gen_olympiad_inequalities(rng: random.Random, c: float) -> GeneratedQuestion
             f"By AM-GM, (x + {k}/x) / 2 >= sqrt(x * {k}/x) = sqrt({k}) = {sq}.",
             f"Multiply by 2: minimum is {ans}, achieved at x = {sq}.",
         ]
+    elif c < 0.72 and rng.random() < 0.5:
+        t = rng.choice([2, 3, 4])
+        k = t**3
+        ans = 3 * t
+        prompt_text = f"For x, y > 0, find the minimum value of x + y + {k}/(x*y)."
+        prompt_latex = rf"\text{{For }} x, y > 0\text{{, find }} \min \left(x + y + \frac{{{k}}}{{xy}}\right)."
+        steps = [
+            f"By 3-variable AM-GM: (x + y + {k}/(xy))/3 >= (x * y * {k}/(xy))^(1/3) = {k}^(1/3) = {t}.",
+            f"Minimum is 3 × {t} = {ans}, achieved at x = y = {t}.",
+        ]
+    elif c >= 0.72 and rng.random() < 0.5:
+        a = rng.randint(2, 5)
+        b = rng.randint(2, 5)
+        s = rng.choice([2, 3, 4])
+        # Titu's Lemma: a^2/x + b^2/y >= (a + b)^2 / (x + y), choose x+y = (a+b)/k or s | (a+b)^2
+        total_sum = a + b
+        ans = a + b
+        prompt_text = f"For x, y > 0 with x + y = {total_sum}, find the minimum of {a**2}/x + {b**2}/y."
+        prompt_latex = rf"\text{{If }} x, y > 0\text{{ and }} x + y = {total_sum}\text{{, find }} \min \left(\frac{{{a**2}}}{{x}} + \frac{{{b**2}}}{{y}}\right)."
+        steps = [
+            f"By Titu's Lemma (Cauchy-Schwarz in Engel form): {a**2}/x + {b**2}/y >= ({a} + {b})^2 / (x + y).",
+            f"Substitute x + y = {total_sum}: {total_sum**2} / {total_sum} = {ans} (at x={a}, y={b}).",
+        ]
     else:
         a = rng.randint(2, 5)
         b = rng.randint(2, 5)
-        target = rng.choice([6, 10, 12])
-        # Minimize x^2 + y^2 subject to a*x + b*y = target? No, clean integer Cauchy-Schwarz:
-        # Find maximum of (a*x + b*y)^2 given x^2 + y^2 = r2 -> (a^2 + b^2) * r2
         r2 = rng.randint(2, 6)
         ans = (a**2 + b**2) * r2
         prompt_text = f"If x^2 + y^2 = {r2}, find the maximum possible value of ({a}x + {b}y)^2."
@@ -411,7 +477,7 @@ def gen_olympiad_inequalities(rng: random.Random, c: float) -> GeneratedQuestion
         answer_type="number",
         expected_answer=str(ans),
         expected_latex=str(ans),
-        hint="Look for AM-GM on positive reciprocal sums or Cauchy-Schwarz on dot-product squares.",
+        hint="Look for AM-GM (2 or 3 terms), Titu's Lemma, or Cauchy-Schwarz on dot-product squares.",
         solution_steps=steps,
     )
 

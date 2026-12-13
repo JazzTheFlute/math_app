@@ -190,3 +190,40 @@ class DriveBackupOut(BaseModel):
     filename: str
     message: str
 
+
+class RatingPointOut(BaseModel):
+    index: int
+    rating: float
+    mode: str
+    topic_id: str
+    is_correct: bool
+    created_at: str | None = None
+
+
+class BranchStatOut(BaseModel):
+    branch: str
+    attempts: int
+    correct: int
+    accuracy_pct: float
+    mastered_count: int
+    total_count: int
+
+
+class MistakeItemOut(BaseModel):
+    topic_id: str
+    topic_title: str
+    mode: str
+    prompt_latex: str
+    submitted_answer: str
+    expected_answer: str
+    created_at: str | None = None
+
+
+class AnalyticsOut(BaseModel):
+    total_attempts: int
+    total_correct: int
+    accuracy_pct: float
+    rating_history: list[RatingPointOut]
+    branch_stats: list[BranchStatOut]
+    recent_mistakes: list[MistakeItemOut]
+

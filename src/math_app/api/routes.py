@@ -28,11 +28,14 @@ from math_app.engine.progression import (
 from math_app.engine.qotd import build_qotd_out, get_or_create_qotd, submit_qotd
 from math_app.engine.review import get_next_review_question, list_due_reviews, submit_review_answer
 from math_app.schemas import (
+    AnalyticsOut,
     AnswerFeedbackOut,
     AnswerSubmitRequest,
+    BranchStatOut,
     ConceptGuideOut,
     DriveBackupOut,
     ManualStartRequest,
+    MistakeItemOut,
     PlacementAnswerRequest,
     PlacementStartOut,
     PlacementStepOut,
@@ -40,6 +43,7 @@ from math_app.schemas import (
     QotdOut,
     QotdSubmitOut,
     QuestionOut,
+    RatingPointOut,
     ReviewDueOut,
     SandboxRequest,
     SandboxResponse,
@@ -465,4 +469,87 @@ def backup_to_drive(
         folder_id=folder_id,
         filename=filename,
         message="Progress backup uploaded to Google Drive.",
+    )
+
+
+@router.get("/analytics", response_model=AnalyticsOut)
+def get_analytics(db: Session = Depends(get_db)) -> AnalyticsOut:
+    profile = ensure_profile(db)
+    progress_map = ensure_progress_map(db, profile.id)
+    attempts = (
+        db.query(QuestionAttempt)
+        .filter(QuestionAttempt.user_id == profile.id)
+        .order_by(QuestionAttempt.id.asc())
+        .all()
+    )
+    total_attempts = len(attempts)
+    total_correct = sum(1 for a in attempts if a.is_correct)
+    accuracy_pct = round((total_correct / total_attempts) * 100.0, 1) if total_attempts else 0.0
+
+    # Last 40 chronological points for rating history graph.
+    recent_slice = attempts[-40:]
+    rating_history = [
+        RatingPointOut(
+            index=idx + 1,
+            rating=round(a.rating_after, 1),
+            mode=a.mode,
+            topic_id=a.topic_id,
+            is_correct=a.is_correct,
+            created_at=a.created_at.isoformat() if a.created_at else None,
+        )
+        for idx, a in enumerate(recent_slice)
+    ]
+
+    # Branch breakdown combining topic mastery + attempt accuracy.
+    branch_buckets: dict[str, dict] = {}
+    for t in list_topics():
+        b = branch_buckets.setdefault(
+            t.branch,
+            {"attempts": 0, "correct": 0, "mastered": 0, "total": 0},
+        )
+        prog = progress_map[t.id]
+        b["total"] += 1
+        if prog.mastered or prog.placed_cleared:
+            b["mastered"] += 1
+        b["attempts"] += prog.attempts_count
+        b["correct"] += prog.correct_count
+
+    branch_stats = [
+        BranchStatOut(
+            branch=branch,
+            attempts=vals["attempts"],
+            correct=vals["correct"],
+            accuracy_pct=round((vals["correct"] / vals["attempts"]) * 100.0, 1) if vals["attempts"] else 0.0,
+            mastered_count=vals["mastered"],
+            total_count=vals["total"],
+        )
+        for branch, vals in sorted(branch_buckets.items())
+    ]
+
+    mistakes = [a for a in reversed(attempts) if not a.is_correct][:20]
+    recent_mistakes = []
+    for m in mistakes:
+        try:
+            title = get_topic(m.topic_id).title
+        except KeyError:
+            title = m.topic_id
+        recent_mistakes.append(
+            MistakeItemOut(
+                topic_id=m.topic_id,
+                topic_title=title,
+                mode=m.mode,
+                prompt_latex=m.prompt_latex,
+                submitted_answer=m.submitted_answer,
+                expected_answer=m.expected_answer,
+                created_at=m.created_at.isoformat() if m.created_at else None,
+            )
+        )
+
+    return AnalyticsOut(
+        total_attempts=total_attempts,
+        total_correct=total_correct,
+        accuracy_pct=accuracy_pct,
+        rating_history=rating_history,
+        branch_stats=branch_stats,
+        recent_mistakes=recent_mistakes,
     )

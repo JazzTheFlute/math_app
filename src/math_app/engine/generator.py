@@ -84,7 +84,7 @@ def _gen_fractions_ratios(rng: random.Random, c: float) -> GeneratedQuestion:
             f"Convert to a common denominator and add numerators.",
             f"Reduced exact fraction: {ans}.",
         ]
-    elif c < 0.75:
+    elif c < 0.7:
         d1 = rng.choice([3, 4, 5, 6, 8])
         d2 = rng.choice([3, 4, 5, 6, 9])
         n1 = rng.randint(1, d1 + 2)
@@ -96,6 +96,16 @@ def _gen_fractions_ratios(rng: random.Random, c: float) -> GeneratedQuestion:
         steps = [
             "Rewrite both fractions with a common denominator.",
             f"Subtract numerators and reduce: {ans}.",
+        ]
+    elif c < 0.85 and rng.random() < 0.5:
+        pct = rng.choice([15, 20, 25, 30, 40, 60, 75])
+        base = rng.choice([40, 60, 80, 120, 160, 200])
+        ans = sp.Rational(pct, 100) * base
+        prompt_text = f"What is {pct}% of {base}?"
+        prompt_latex = rf"\text{{Compute }} {pct}\%\text{{ of }} {base}."
+        steps = [
+            f"Convert {pct}% to {sp.Rational(pct, 100)}.",
+            f"Multiply: {sp.Rational(pct, 100)} × {base} = {ans}.",
         ]
     else:
         d1 = rng.choice([3, 4, 5, 6, 7, 8])
@@ -139,7 +149,7 @@ def _gen_exponents_roots(rng: random.Random, c: float) -> GeneratedQuestion:
         ]
         ans_latex = str(ans)
         ans_str = str(ans)
-    elif c < 0.75:
+    elif c < 0.72:
         k = rng.randint(2, 6)
         sf = rng.choice([2, 3, 5, 6, 7])
         radicand = (k**2) * sf
@@ -151,6 +161,18 @@ def _gen_exponents_roots(rng: random.Random, c: float) -> GeneratedQuestion:
         steps = [
             f"Factor out the largest perfect square: {radicand} = {k**2} × {sf}.",
             rf"Take the square root of {k**2}: {k}*sqrt({sf}).",
+        ]
+    elif c < 0.88 and rng.random() < 0.5:
+        root_base, root_deg, power_num = rng.choice([(8, 3, 2), (16, 4, 3), (27, 3, 2), (9, 2, 3), (25, 2, 3)])
+        root_val = round(root_base ** (1 / root_deg))
+        ans = root_val**power_num
+        prompt_text = f"Evaluate exact value: {root_base}**({power_num}/{root_deg})"
+        prompt_latex = rf"\text{{Evaluate: }} {root_base}^{{\frac{{{power_num}}}{{{root_deg}}}}}"
+        ans_str = str(ans)
+        ans_latex = str(ans)
+        steps = [
+            f"Take the {root_deg}-th root first: {root_base}^(1/{root_deg}) = {root_val}.",
+            f"Raise to the {power_num}-th power: {root_val}^{power_num} = {ans}.",
         ]
     else:
         a = rng.randint(2, 4)
@@ -408,7 +430,7 @@ def _gen_quadratic_equations(rng: random.Random, c: float) -> GeneratedQuestion:
 
 
 def _gen_coordinate_geometry(rng: random.Random, c: float) -> GeneratedQuestion:
-    if c < 0.5:
+    if c < 0.4:
         x1 = rng.randint(-5, 5)
         y1 = rng.randint(-5, 5)
         dx = _nz(rng, -6, 6)
@@ -422,6 +444,24 @@ def _gen_coordinate_geometry(rng: random.Random, c: float) -> GeneratedQuestion:
             f"Simplify: {ans}.",
         ]
         ans_type = "number"
+        ans_str = str(ans)
+        ans_latex = sp.latex(ans)
+    elif c < 0.7:
+        x1 = rng.randint(-6, 6)
+        y1 = rng.randint(-6, 6)
+        x2 = rng.randint(-6, 6)
+        y2 = rng.randint(-6, 6)
+        mx = sp.Rational(x1 + x2, 2)
+        my = sp.Rational(y1 + y2, 2)
+        ans_str = f"({mx}, {my})"
+        ans_latex = rf"\left({sp.latex(mx)},\ {sp.latex(my)}\right)"
+        prompt_text = f"Find the midpoint (x, y) between ({x1}, {y1}) and ({x2}, {y2})."
+        prompt_latex = rf"\text{{Find the midpoint between }} ({x1}, {y1}) \text{{ and }} ({x2}, {y2})."
+        steps = [
+            f"Average x-coordinates: ({x1} + {x2}) / 2 = {mx}.",
+            f"Average y-coordinates: ({y1} + {y2}) / 2 = {my}.",
+        ]
+        ans_type = "tuple"
     else:
         x1 = rng.randint(-4, 4)
         y1 = rng.randint(-4, 4)
@@ -436,6 +476,8 @@ def _gen_coordinate_geometry(rng: random.Random, c: float) -> GeneratedQuestion:
             f"Distance = sqrt({dx}^2 + {dy}^2) = sqrt({dx**2 + dy**2}) = {ans}.",
         ]
         ans_type = "expression"
+        ans_str = str(ans)
+        ans_latex = sp.latex(ans)
     return GeneratedQuestion(
         topic_id="coordinate_geometry",
         seed=0,
@@ -443,9 +485,9 @@ def _gen_coordinate_geometry(rng: random.Random, c: float) -> GeneratedQuestion:
         prompt_text=prompt_text,
         prompt_latex=prompt_latex,
         answer_type=ans_type,
-        expected_answer=str(ans),
-        expected_latex=sp.latex(ans),
-        hint="Slope is (y2 - y1)/(x2 - x1); distance is sqrt((x2 - x1)^2 + (y2 - y1)^2).",
+        expected_answer=ans_str,
+        expected_latex=ans_latex,
+        hint="Slope is (y2-y1)/(x2-x1), midpoint is ((x1+x2)/2, (y1+y2)/2), distance is sqrt(dx^2 + dy^2).",
         solution_steps=steps,
     )
 
@@ -546,7 +588,7 @@ def _gen_intro_probability(rng: random.Random, c: float) -> GeneratedQuestion:
 
 
 def _gen_trig_foundations(rng: random.Random, c: float) -> GeneratedQuestion:
-    if c < 0.55:
+    if c < 0.45:
         triples = [(3, 4, 5), (5, 12, 13), (8, 15, 17)]
         opp, adj, hyp = rng.choice(triples)
         fn = rng.choice(["sin", "cos", "tan"])
@@ -564,6 +606,16 @@ def _gen_trig_foundations(rng: random.Random, c: float) -> GeneratedQuestion:
         steps = [
             f"Use {fn}(theta) = {rule}.",
             f"Substitute side lengths: {ans}.",
+        ]
+    elif c > 0.78 and rng.random() < 0.5:
+        opp, adj, hyp = rng.choice([(3, 4, 5), (5, 12, 13), (8, 15, 17)])
+        sin_val = sp.Rational(opp, hyp)
+        ans = sp.Rational(adj, hyp)
+        prompt_text = f"For an acute angle theta with sin(theta) = {sin_val}, find cos(theta)."
+        prompt_latex = rf"\text{{For acute }} \theta \text{{ with }} \sin\theta = {sp.latex(sin_val)}\text{{, find }} \cos\theta."
+        steps = [
+            f"Use sin^2(theta) + cos^2(theta) = 1: cos^2(theta) = 1 - ({sin_val})^2 = {1 - sin_val**2}.",
+            f"Since theta is acute, take the positive square root: cos(theta) = {ans}.",
         ]
     else:
         angles = [
@@ -589,7 +641,7 @@ def _gen_trig_foundations(rng: random.Random, c: float) -> GeneratedQuestion:
         answer_type="expression",
         expected_answer=str(ans),
         expected_latex=sp.latex(ans),
-        hint="Remember SOH-CAH-TOA and the special triangle values (30-60-90 and 45-45-90).",
+        hint="Remember SOH-CAH-TOA, sin^2 + cos^2 = 1, and the special triangle values (30-60-90 and 45-45-90).",
         solution_steps=steps,
     )
 

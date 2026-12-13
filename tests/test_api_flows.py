@@ -207,3 +207,19 @@ def test_concurrent_initial_requests_are_thread_safe(client: TestClient) -> None
         ]
         statuses = [f.result().status_code for f in futures]
     assert statuses == [200, 200, 200, 200]
+
+
+def test_analytics_records_history_branches_and_mistakes(client: TestClient) -> None:
+    client.post("/api/v1/onboarding/manual", json={"topic_id": "arithmetic_ops"})
+    client.get("/api/v1/practice/next")
+    client.post("/api/v1/practice/submit", json={"answer": "99999999"})
+
+    analytics = client.get("/api/v1/analytics")
+    assert analytics.status_code == 200
+    data = analytics.json()
+    assert data["total_attempts"] == 1
+    assert data["total_correct"] == 0
+    assert len(data["rating_history"]) == 1
+    assert len(data["recent_mistakes"]) == 1
+    assert data["recent_mistakes"][0]["topic_id"] == "arithmetic_ops"
+    assert any(b["branch"] == "number_sense" for b in data["branch_stats"])
