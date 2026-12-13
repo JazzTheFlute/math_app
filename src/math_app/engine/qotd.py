@@ -1,6 +1,8 @@
 import hashlib
+import threading
 from datetime import UTC, date, datetime, timedelta
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from math_app.curriculum.tiers import rating_to_tier_status
@@ -16,6 +18,8 @@ from math_app.engine.progression import (
 )
 from math_app.schemas import QotdOut, QotdSubmitOut, QuestionOut
 
+_QOTD_LOCK = threading.RLock()
+
 
 def _deterministic_seed(quiz_date: str, user_id: int, topic_id: str) -> int:
     digest = hashlib.sha256(f"{quiz_date}:{user_id}:{topic_id}".encode()).digest()
@@ -30,35 +34,46 @@ def _current_date_str(override_date: str | None = None) -> str:
 
 def get_or_create_qotd(db: Session, profile: UserProfile, quiz_date: str | None = None) -> tuple[DailyQuizRecord, GeneratedQuestion]:
     day = _current_date_str(quiz_date)
-    record = (
-        db.query(DailyQuizRecord)
-        .filter(DailyQuizRecord.user_id == profile.id, DailyQuizRecord.quiz_date == day)
-        .first()
-    )
-    if record is not None:
-        return record, GeneratedQuestion.from_json(record.question_json)
+    with _QOTD_LOCK:
+        record = (
+            db.query(DailyQuizRecord)
+            .filter(DailyQuizRecord.user_id == profile.id, DailyQuizRecord.quiz_date == day)
+            .first()
+        )
+        if record is not None:
+            return record, GeneratedQuestion.from_json(record.question_json)
 
-    topic_id = profile.active_topic_id or "arithmetic_ops"
-    topic = get_topic(topic_id)
-    progress_map = ensure_progress_map(db, profile.id)
-    prog = progress_map[topic_id]
-    target = streak_target(topic.difficulty_weight)
-    complexity = complexity_for_streak(prog.streak, target)
-    seed = _deterministic_seed(day, profile.id, topic_id)
-    q = generate_question(topic_id, seed=seed, complexity=complexity)
+        topic_id = profile.active_topic_id or "arithmetic_ops"
+        topic = get_topic(topic_id)
+        progress_map = ensure_progress_map(db, profile.id)
+        prog = progress_map[topic_id]
+        target = streak_target(topic.difficulty_weight)
+        complexity = complexity_for_streak(prog.streak, target)
+        seed = _deterministic_seed(day, profile.id, topic_id)
+        q = generate_question(topic_id, seed=seed, complexity=complexity)
 
-    record = DailyQuizRecord(
-        user_id=profile.id,
-        quiz_date=day,
-        topic_id=topic_id,
-        seed=seed,
-        question_json=q.to_json(),
-        completed=False,
-    )
-    db.add(record)
-    db.commit()
-    db.refresh(record)
-    return record, q
+        record = DailyQuizRecord(
+            user_id=profile.id,
+            quiz_date=day,
+            topic_id=topic_id,
+            seed=seed,
+            question_json=q.to_json(),
+            completed=False,
+        )
+        db.add(record)
+        try:
+            db.commit()
+            db.refresh(record)
+        except IntegrityError:
+            db.rollback()
+            record = (
+                db.query(DailyQuizRecord)
+                .filter(DailyQuizRecord.user_id == profile.id, DailyQuizRecord.quiz_date == day)
+                .first()
+            )
+            assert record is not None
+            return record, GeneratedQuestion.from_json(record.question_json)
+        return record, q
 
 
 def build_qotd_out(db: Session, profile: UserProfile, record: DailyQuizRecord, q: GeneratedQuestion) -> QotdOut:

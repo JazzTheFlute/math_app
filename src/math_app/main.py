@@ -11,12 +11,16 @@ from sympy import simplify
 from sympy.parsing.sympy_parser import parse_expr
 
 from math_app.api import router as api_v1_router
-from math_app.db.database import init_db
+from math_app.db.database import get_session_factory, init_db
+from math_app.engine.progression import ensure_profile, ensure_progress_map
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    with get_session_factory()() as db:
+        profile = ensure_profile(db)
+        ensure_progress_map(db, profile.id)
     yield
 
 

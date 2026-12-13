@@ -195,3 +195,15 @@ def test_curriculum_covers_all_five_tiers_and_review_export(client: TestClient) 
     root_html = client.get("/")
     assert root_html.status_code == 200
     assert ("Math App" in root_html.text) or ("math_app_client" in root_html.text)
+
+
+def test_concurrent_initial_requests_are_thread_safe(client: TestClient) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = [
+            executor.submit(client.get, path)
+            for path in ("/api/v1/profile", "/api/v1/topics", "/api/v1/qotd", "/api/v1/review/due")
+        ]
+        statuses = [f.result().status_code for f in futures]
+    assert statuses == [200, 200, 200, 200]

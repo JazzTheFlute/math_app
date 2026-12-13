@@ -99,13 +99,13 @@
     async function loadHomeData() {
       state.error = null;
       try {
-        const [profile, topics, qotd, dueReviews] = await Promise.all([
-          api("GET", "/api/v1/profile"),
+        const profile = await api("GET", "/api/v1/profile");
+        state.profile = profile;
+        const [topics, qotd, dueReviews] = await Promise.all([
           api("GET", "/api/v1/topics"),
           api("GET", "/api/v1/qotd"),
           api("GET", "/api/v1/review/due")
         ]);
-        state.profile = profile;
         state.topics = topics;
         state.qotd = qotd;
         state.dueReviews = dueReviews;

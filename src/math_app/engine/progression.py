@@ -1,10 +1,15 @@
+import threading
 from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from math_app.curriculum.tiers import TIER_BASELINE_RATING, difficulty_to_rating
 from math_app.curriculum.topics import TOPICS, TopicDef, get_topic, list_topics
 from math_app.db.models import TopicProgress, UserProfile
 from math_app.schemas import MasteryTierName, TopicProgressOut
+
+_BOOTSTRAP_LOCK = threading.RLock()
 
 
 def streak_target(difficulty_weight: int) -> int:
@@ -26,42 +31,52 @@ def elo_update(rating: float, question_rating: float, is_correct: bool, k_step: 
 
 
 def ensure_profile(db: Session, user_id: int = 1) -> UserProfile:
-    profile = db.get(UserProfile, user_id)
-    if profile is None:
-        profile = UserProfile(
-            id=user_id,
-            display_name="Learner",
-            rating=200.0,
-            is_onboarded=False,
-            active_topic_id="arithmetic_ops",
-            streak_reset_mode="soft",
-            daily_streak=0,
-        )
-        db.add(profile)
-        db.commit()
-        db.refresh(profile)
-    if not profile.active_topic_id or profile.active_topic_id not in TOPICS:
-        profile.active_topic_id = "arithmetic_ops"
-        db.commit()
-        db.refresh(profile)
-    return profile
+    with _BOOTSTRAP_LOCK:
+        profile = db.get(UserProfile, user_id)
+        if profile is None:
+            profile = UserProfile(
+                id=user_id,
+                display_name="Learner",
+                rating=200.0,
+                is_onboarded=False,
+                active_topic_id="arithmetic_ops",
+                streak_reset_mode="soft",
+                daily_streak=0,
+            )
+            db.add(profile)
+            try:
+                db.commit()
+                db.refresh(profile)
+            except IntegrityError:
+                db.rollback()
+                profile = db.get(UserProfile, user_id)
+                assert profile is not None
+        if not profile.active_topic_id or profile.active_topic_id not in TOPICS:
+            profile.active_topic_id = "arithmetic_ops"
+            db.commit()
+            db.refresh(profile)
+        return profile
 
 
 def ensure_progress_map(db: Session, user_id: int) -> dict[str, TopicProgress]:
-    rows = db.query(TopicProgress).filter(TopicProgress.user_id == user_id).all()
-    by_topic = {row.topic_id: row for row in rows}
-    created = False
-    for topic in list_topics():
-        if topic.id not in by_topic:
-            row = TopicProgress(user_id=user_id, topic_id=topic.id)
-            db.add(row)
-            by_topic[topic.id] = row
-            created = True
-    if created:
-        db.commit()
-        for row in by_topic.values():
-            db.refresh(row)
-    return by_topic
+    with _BOOTSTRAP_LOCK:
+        rows = db.query(TopicProgress).filter(TopicProgress.user_id == user_id).all()
+        by_topic = {row.topic_id: row for row in rows}
+        created = False
+        for topic in list_topics():
+            if topic.id not in by_topic:
+                row = TopicProgress(user_id=user_id, topic_id=topic.id)
+                db.add(row)
+                by_topic[topic.id] = row
+                created = True
+        if created:
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+            rows = db.query(TopicProgress).filter(TopicProgress.user_id == user_id).all()
+            by_topic = {row.topic_id: row for row in rows}
+        return by_topic
 
 
 def is_topic_unlocked(topic: TopicDef, progress_map: dict[str, TopicProgress]) -> bool:
