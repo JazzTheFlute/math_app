@@ -1,0 +1,118 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api_client.dart';
+import 'models.dart';
+
+const _serverUrlPrefKey = 'math_app_server_url';
+
+String defaultServerUrl() {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    // 10.0.2.2 reaches the host machine from an Android emulator; physical phones can configure LAN/Tailscale IP in Settings.
+    return 'http://10.0.2.2:8000';
+  }
+  return 'http://127.0.0.1:8000';
+}
+
+class ServerUrlNotifier extends Notifier<String> {
+  @override
+  String build() {
+    _loadSavedUrl();
+    return defaultServerUrl();
+  }
+
+  Future<void> _loadSavedUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_serverUrlPrefKey);
+    if (saved != null && saved.trim().isNotEmpty) {
+      state = saved.trim();
+    }
+  }
+
+  Future<void> setUrl(String newUrl) async {
+    final cleaned = newUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleaned.isEmpty) return;
+    state = cleaned;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_serverUrlPrefKey, cleaned);
+  }
+}
+
+final serverUrlProvider = NotifierProvider<ServerUrlNotifier, String>(ServerUrlNotifier.new);
+
+final apiClientProvider = Provider<MathApiClient>((ref) {
+  final url = ref.watch(serverUrlProvider);
+  return MathApiClient(baseUrl: url);
+});
+
+class ProfileNotifier extends AsyncNotifier<Profile> {
+  @override
+  Future<Profile> build() async {
+    final api = ref.watch(apiClientProvider);
+    return api.fetchProfile();
+  }
+
+  Future<void> refreshProfile() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() => ref.read(apiClientProvider).fetchProfile());
+  }
+
+  Future<void> updateSettings({String? displayName, String? streakResetMode}) async {
+    final updated = await ref.read(apiClientProvider).updateSettings(
+          displayName: displayName,
+          streakResetMode: streakResetMode,
+        );
+    state = AsyncData(updated);
+  }
+
+  Future<void> startManual({String? tier, String? topicId}) async {
+    final updated = await ref.read(apiClientProvider).startManual(tier: tier, topicId: topicId);
+    state = AsyncData(updated);
+    ref.invalidate(topicsProvider);
+    ref.invalidate(qotdProvider);
+  }
+
+  Future<void> selectTopic(String topicId) async {
+    final updated = await ref.read(apiClientProvider).selectTopic(topicId);
+    state = AsyncData(updated);
+    ref.invalidate(topicsProvider);
+  }
+}
+
+final profileProvider = AsyncNotifierProvider<ProfileNotifier, Profile>(ProfileNotifier.new);
+
+class TopicsNotifier extends AsyncNotifier<List<TopicProgressModel>> {
+  @override
+  Future<List<TopicProgressModel>> build() async {
+    final api = ref.watch(apiClientProvider);
+    return api.fetchTopics();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() => ref.read(apiClientProvider).fetchTopics());
+  }
+}
+
+final topicsProvider = AsyncNotifierProvider<TopicsNotifier, List<TopicProgressModel>>(TopicsNotifier.new);
+
+class QotdNotifier extends AsyncNotifier<QotdModel> {
+  @override
+  Future<QotdModel> build() async {
+    final api = ref.watch(apiClientProvider);
+    return api.fetchQotd();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() => ref.read(apiClientProvider).fetchQotd());
+  }
+}
+
+final qotdProvider = AsyncNotifierProvider<QotdNotifier, QotdModel>(QotdNotifier.new);
+
+final topicDetailProvider = FutureProvider.family<TopicDetailModel, String>((ref, topicId) async {
+  final api = ref.watch(apiClientProvider);
+  return api.fetchTopicDetail(topicId);
+});
