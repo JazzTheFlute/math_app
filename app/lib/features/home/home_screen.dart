@@ -88,6 +88,7 @@ class _DashboardTab extends ConsumerWidget {
     final theme = Theme.of(context);
     final topicsAsync = ref.watch(topicsProvider);
     final qotdAsync = ref.watch(qotdProvider);
+    final dueReviewsAsync = ref.watch(dueReviewsProvider);
     final tier = profile.tierStatus;
 
     TopicProgressModel? activeTopic;
@@ -120,6 +121,7 @@ class _DashboardTab extends ConsumerWidget {
               await ref.read(profileProvider.notifier).refreshProfile();
               await ref.read(topicsProvider.notifier).refresh();
               await ref.read(qotdProvider.notifier).refresh();
+              await ref.read(dueReviewsProvider.notifier).refresh();
             },
             child: ListView(
               padding: const EdgeInsets.all(20),
@@ -217,6 +219,52 @@ class _DashboardTab extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (dueReviewsAsync.asData?.value.isNotEmpty ?? false) ...[
+                  Card(
+                    color: Colors.teal.withValues(alpha: 0.08),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.history_edu, color: Colors.teal),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Spaced Repetition Review',
+                                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                              Chip(label: Text('${dueReviewsAsync.asData!.value.length} due')),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Next up: ${dueReviewsAsync.asData!.value.first.title} (does not break your active topic streak)',
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton.tonalIcon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const QuizScreen(isQotd: false, isReview: true),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.replay),
+                            label: const Text('Start Quick Review'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 if (activeTopic != null)
                   Card(
                     child: Padding(
@@ -288,86 +336,262 @@ class _DashboardTab extends ConsumerWidget {
   }
 }
 
-class _CurriculumTab extends ConsumerWidget {
+class _CurriculumTab extends ConsumerStatefulWidget {
   const _CurriculumTab({required this.profile});
 
   final Profile profile;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CurriculumTab> createState() => _CurriculumTabState();
+}
+
+class _CurriculumTabState extends ConsumerState<_CurriculumTab> {
+  bool _treeView = true;
+
+  static const _tierOrder = [
+    'Foundations',
+    'Intermediate',
+    'Advanced',
+    'Undergraduate',
+    'Olympiad',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
     final topicsAsync = ref.watch(topicsProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Curriculum & Topic Tree')),
+      appBar: AppBar(
+        title: const Text('Curriculum & Skill Tree'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('Tree'), icon: Icon(Icons.account_tree)),
+                ButtonSegment(value: false, label: Text('List'), icon: Icon(Icons.list)),
+              ],
+              selected: {_treeView},
+              onSelectionChanged: (sel) => setState(() => _treeView = sel.first),
+            ),
+          ),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
+          constraints: const BoxConstraints(maxWidth: 960),
           child: topicsAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (err, _) => Center(child: Text('Error loading topics: $err')),
-            data: (topics) => ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: topics.length,
-              itemBuilder: (context, index) {
-                final t = topics[index];
-                final isActive = t.topicId == profile.activeTopicId;
-                final statusLabel = t.mastered
-                    ? 'Mastered'
-                    : (t.placedCleared
-                        ? 'Cleared'
-                        : (isActive ? 'Active' : (t.unlocked ? 'Unlocked' : 'Locked')));
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      child: Icon(
-                        t.mastered
-                            ? Icons.check
-                            : (t.unlocked ? Icons.school_outlined : Icons.lock_outline),
+            data: (topics) {
+              if (!_treeView) {
+                return ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: topics.length,
+                  itemBuilder: (context, index) => _buildTopicTile(context, topics[index]),
+                );
+              }
+              final titleById = {for (final t in topics) t.topicId: t.title};
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: _tierOrder.map((tierName) {
+                  final tierTopics = topics.where((t) => t.tier == tierName).toList();
+                  if (tierTopics.isEmpty) return const SizedBox.shrink();
+                  final clearedCount = tierTopics.where((t) => t.mastered || t.placedCleared).length;
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                tierName,
+                                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                              Chip(label: Text('$clearedCount / ${tierTopics.length} cleared')),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: tierTopics.map((t) => _buildSkillNode(context, t, titleById)).toList(),
+                          ),
+                        ],
                       ),
                     ),
-                    title: Text(
-                      t.title,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSkillNode(BuildContext context, TopicProgressModel t, Map<String, String> titleById) {
+    final theme = Theme.of(context);
+    final isActive = t.topicId == widget.profile.activeTopicId;
+    final Color borderColor = t.mastered
+        ? Colors.green
+        : (isActive
+            ? theme.colorScheme.primary
+            : (t.placedCleared
+                ? Colors.teal
+                : (t.unlocked ? theme.colorScheme.outline : theme.colorScheme.outlineVariant)));
+    final prereqText = t.prerequisites.isEmpty
+        ? 'Prereqs: None (Entry)'
+        : 'Prereqs: ${t.prerequisites.map((id) => titleById[id] ?? id).join(", ")}';
+
+    return Container(
+      width: 265,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor, width: isActive ? 2.2 : 1.2),
+        color: isActive
+            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35)
+            : (t.mastered ? Colors.green.withValues(alpha: 0.06) : null),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                t.mastered
+                    ? Icons.check_circle
+                    : (t.unlocked ? Icons.school : Icons.lock_outline),
+                size: 18,
+                color: borderColor,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${t.branch.toUpperCase()} • d=${t.difficultyWeight}',
+                  style: theme.textTheme.labelSmall?.copyWith(color: borderColor),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(t.title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: t.streakTarget > 0 ? (t.streak / t.streakTarget).clamp(0.0, 1.0) : 0.0,
+            minHeight: 5,
+            borderRadius: BorderRadius.circular(3),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            t.mastered
+                ? 'Mastered'
+                : (t.placedCleared ? 'Placed Cleared' : 'Streak ${t.streak}/${t.streakTarget}'),
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            prereqText,
+            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: 'Concept Deep-Dive',
+                icon: const Icon(Icons.menu_book_outlined, size: 18),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ExplainerScreen(topicId: t.topicId),
                     ),
-                    subtitle: Text(
-                      '${t.tier} • ${t.branch} • d=${t.difficultyWeight} • Streak ${t.streak}/${t.streakTarget} • $statusLabel',
-                    ),
-                    trailing: Wrap(
-                      spacing: 6,
-                      children: [
-                        IconButton(
-                          tooltip: 'Concept Deep-Dive',
-                          icon: const Icon(Icons.menu_book_outlined),
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ExplainerScreen(topicId: t.topicId),
-                              ),
-                            );
-                          },
+                  );
+                },
+              ),
+              if (t.unlocked)
+                TextButton(
+                  onPressed: () async {
+                    await ref.read(profileProvider.notifier).selectTopic(t.topicId);
+                    if (context.mounted) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const QuizScreen(isQotd: false),
                         ),
-                        if (t.unlocked)
-                          TextButton(
-                            onPressed: () async {
-                              await ref.read(profileProvider.notifier).selectTopic(t.topicId);
-                              if (context.mounted) {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => const QuizScreen(isQotd: false),
-                                  ),
-                                );
-                              }
-                            },
-                            child: Text(isActive ? 'Continue' : 'Focus'),
-                          ),
-                      ],
-                    ),
+                      );
+                    }
+                  },
+                  child: Text(isActive ? 'Practice' : 'Focus'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopicTile(BuildContext context, TopicProgressModel t) {
+    final isActive = t.topicId == widget.profile.activeTopicId;
+    final statusLabel = t.mastered
+        ? 'Mastered'
+        : (t.placedCleared
+            ? 'Cleared'
+            : (isActive ? 'Active' : (t.unlocked ? 'Unlocked' : 'Locked')));
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: CircleAvatar(
+          child: Icon(
+            t.mastered
+                ? Icons.check
+                : (t.unlocked ? Icons.school_outlined : Icons.lock_outline),
+          ),
+        ),
+        title: Text(
+          t.title,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${t.tier} • ${t.branch} • d=${t.difficultyWeight} • Streak ${t.streak}/${t.streakTarget} • $statusLabel',
+        ),
+        trailing: Wrap(
+          spacing: 6,
+          children: [
+            IconButton(
+              tooltip: 'Concept Deep-Dive',
+              icon: const Icon(Icons.menu_book_outlined),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ExplainerScreen(topicId: t.topicId),
                   ),
                 );
               },
             ),
-          ),
+            if (t.unlocked)
+              TextButton(
+                onPressed: () async {
+                  await ref.read(profileProvider.notifier).selectTopic(t.topicId);
+                  if (context.mounted) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const QuizScreen(isQotd: false),
+                      ),
+                    );
+                  }
+                },
+                child: Text(isActive ? 'Continue' : 'Focus'),
+              ),
+          ],
         ),
       ),
     );

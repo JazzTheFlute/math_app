@@ -144,3 +144,50 @@ def test_topic_concept_guide_and_sandbox_endpoint(client: TestClient) -> None:
     sandbox = client.post("/api/v1/sandbox/evaluate", json={"expression": "(x+2)^2", "operation": "expand"})
     assert sandbox.status_code == 200
     assert sandbox.json()["result"] == "x**2 + 4*x + 4"
+
+
+def test_curriculum_covers_all_five_tiers_and_review_export(client: TestClient) -> None:
+    topics = client.get("/api/v1/topics").json()
+    tiers = {t["tier"] for t in topics}
+    assert tiers == {"Foundations", "Intermediate", "Advanced", "Undergraduate", "Olympiad"}
+    assert len(topics) == 20
+
+    # Master arithmetic_ops and force its review due date into the past to test spaced repetition review.
+    client.post("/api/v1/onboarding/manual", json={"topic_id": "arithmetic_ops"})
+    session_factory = get_session_factory()
+    for _ in range(3):
+        client.get("/api/v1/practice/next")
+        with session_factory() as db:
+            row = db.query(ActivePracticeQuestion).first()
+            assert row is not None
+            ans = GeneratedQuestion.from_json(row.question_json).expected_answer
+        client.post("/api/v1/practice/submit", json={"answer": ans})
+
+    from datetime import UTC, datetime, timedelta
+    from math_app.db.models import TopicProgress
+
+    with session_factory() as db:
+        tp = db.query(TopicProgress).filter(TopicProgress.topic_id == "arithmetic_ops").first()
+        assert tp is not None and tp.mastered is True
+        tp.next_review_at = datetime.now(UTC) - timedelta(hours=1)
+        db.commit()
+
+    due = client.get("/api/v1/review/due")
+    assert due.status_code == 200
+    assert len(due.json()) == 1
+    assert due.json()[0]["topic_id"] == "arithmetic_ops"
+
+    rev_q = client.get("/api/v1/review/next")
+    assert rev_q.status_code == 200
+    with session_factory() as db:
+        row = db.query(ActivePracticeQuestion).filter(ActivePracticeQuestion.mode == "review").first()
+        assert row is not None
+        rev_ans = GeneratedQuestion.from_json(row.question_json).expected_answer
+    rev_sub = client.post("/api/v1/review/submit", json={"answer": rev_ans})
+    assert rev_sub.status_code == 200
+    assert rev_sub.json()["is_correct"] is True
+    assert len(client.get("/api/v1/review/due").json()) == 0
+
+    exported = client.get("/api/v1/export")
+    assert exported.status_code == 200
+    assert len(exported.json()["topics"]) == 20

@@ -42,6 +42,8 @@ class TopicProgress(Base):
     attempts_count: Mapped[int] = mapped_column(Integer, default=0)
     correct_count: Mapped[int] = mapped_column(Integer, default=0)
     last_practiced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_interval_days: Mapped[int] = mapped_column(Integer, default=3)
+    next_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["UserProfile"] = relationship(back_populates="topic_progress")
 
@@ -67,6 +69,7 @@ class ActivePracticeQuestion(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_profiles.id", ondelete="CASCADE"), unique=True)
     topic_id: Mapped[str] = mapped_column(String(64))
+    mode: Mapped[str] = mapped_column(String(16), default="practice")  # "practice" | "review"
     seed: Mapped[int] = mapped_column(Integer)
     complexity: Mapped[float] = mapped_column(Float)
     question_json: Mapped[str] = mapped_column(Text)

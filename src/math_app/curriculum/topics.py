@@ -1,33 +1,5 @@
-from dataclasses import dataclass
-
-from math_app.schemas import MasteryTierName
-
-
-@dataclass(frozen=True)
-class WorkedExampleStepDef:
-    explanation: str
-    math_latex: str
-
-
-@dataclass(frozen=True)
-class ConceptGuide:
-    intuition: str
-    rules_latex: list[str]
-    worked_example_problem: str
-    worked_example_steps: list[WorkedExampleStepDef]
-    common_pitfalls: list[str]
-    sandbox_examples: list[str]
-
-
-@dataclass(frozen=True)
-class TopicDef:
-    id: str
-    title: str
-    branch: str
-    tier: MasteryTierName
-    difficulty_weight: int
-    prerequisites: tuple[str, ...]
-    concept_guide: ConceptGuide
+from math_app.curriculum.topic_types import ConceptGuide, TopicDef, WorkedExampleStepDef
+from math_app.curriculum.topics_advanced import ADVANCED_TOPICS
 
 
 TOPICS: dict[str, TopicDef] = {
@@ -375,6 +347,7 @@ TOPICS: dict[str, TopicDef] = {
             sandbox_examples=["sin(pi/6)", "cos(pi/4)**2 + sin(pi/4)**2"],
         ),
     ),
+    **ADVANCED_TOPICS,
 }
 
 

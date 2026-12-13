@@ -16,22 +16,32 @@ TRANSFORMS = standard_transformations + (
     convert_xor,
 )
 
-X_SYM, Y_SYM, Z_SYM = sp.symbols("x y z")
+X_SYM, Y_SYM, Z_SYM, K_SYM = sp.symbols("x y z k")
 
 SAFE_LOCALS: dict[str, object] = {
     "x": X_SYM,
     "y": Y_SYM,
     "z": Z_SYM,
+    "k": K_SYM,
     "pi": sp.pi,
     "E": sp.E,
     "e": sp.E,
+    "oo": sp.oo,
     "sqrt": sp.sqrt,
+    "exp": sp.exp,
     "sin": sp.sin,
     "cos": sp.cos,
     "tan": sp.tan,
     "log": sp.log,
     "abs": sp.Abs,
     "Rational": sp.Rational,
+    "factorial": sp.factorial,
+    "binomial": sp.binomial,
+    "diff": sp.diff,
+    "integrate": sp.integrate,
+    "summation": sp.summation,
+    "Mod": sp.Mod,
+    "igcd": sp.igcd,
 }
 
 

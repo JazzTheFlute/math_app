@@ -1,7 +1,10 @@
 from contextlib import asynccontextmanager
+import os
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import numpy as np
 from sympy import simplify
@@ -17,7 +20,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="math_app", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="math_app", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -76,3 +79,15 @@ def compute_stats(payload: StatsRequest) -> StatsResponse:
         min=float(np.min(arr)),
         max=float(np.max(arr)),
     )
+
+
+def _resolve_web_dir() -> Path:
+    override = os.environ.get("MATH_APP_WEB_DIR")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[2] / "app" / "build" / "web"
+
+
+_WEB_DIR = _resolve_web_dir()
+if _WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(_WEB_DIR), html=True), name="web")

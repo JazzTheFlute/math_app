@@ -465,3 +465,58 @@ class ForfeitSolutionModel {
     );
   }
 }
+
+class ReviewDueModel {
+  const ReviewDueModel({
+    required this.topicId,
+    required this.title,
+    required this.branch,
+    required this.tier,
+    required this.difficultyWeight,
+    required this.reviewIntervalDays,
+    this.nextReviewAt,
+  });
+
+  final String topicId;
+  final String title;
+  final String branch;
+  final String tier;
+  final int difficultyWeight;
+  final int reviewIntervalDays;
+  final String? nextReviewAt;
+
+  factory ReviewDueModel.fromJson(Map<String, dynamic> json) {
+    return ReviewDueModel(
+      topicId: json['topic_id'] as String,
+      title: json['title'] as String,
+      branch: json['branch'] as String,
+      tier: json['tier'] as String,
+      difficultyWeight: json['difficulty_weight'] as int,
+      reviewIntervalDays: json['review_interval_days'] as int,
+      nextReviewAt: json['next_review_at'] as String?,
+    );
+  }
+}
+
+class DriveBackupModel {
+  const DriveBackupModel({
+    required this.uploaded,
+    required this.folderId,
+    required this.filename,
+    required this.message,
+  });
+
+  final bool uploaded;
+  final String folderId;
+  final String filename;
+  final String message;
+
+  factory DriveBackupModel.fromJson(Map<String, dynamic> json) {
+    return DriveBackupModel(
+      uploaded: json['uploaded'] as bool,
+      folderId: json['folder_id'] as String,
+      filename: json['filename'] as String,
+      message: json['message'] as String,
+    );
+  }
+}

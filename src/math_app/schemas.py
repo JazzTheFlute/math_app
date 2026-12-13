@@ -172,3 +172,21 @@ class SandboxResponse(BaseModel):
     operation: str
     result: str
     result_latex: str
+
+
+class ReviewDueOut(BaseModel):
+    topic_id: str
+    title: str
+    branch: str
+    tier: MasteryTierName
+    difficulty_weight: int
+    review_interval_days: int
+    next_review_at: str | None = None
+
+
+class DriveBackupOut(BaseModel):
+    uploaded: bool
+    folder_id: str
+    filename: str
+    message: str
+

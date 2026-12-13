@@ -77,11 +77,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         await ref.read(profileProvider.notifier).refreshProfile();
         ref.invalidate(topicsProvider);
         ref.invalidate(qotdProvider);
+        ref.invalidate(dueReviewsProvider);
+        if (mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
       }
     } catch (err) {
       setState(() => _error = err.toString());
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -92,6 +96,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     });
     try {
       await ref.read(profileProvider.notifier).startManual(tier: tierName);
+      ref.invalidate(dueReviewsProvider);
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } catch (err) {
       setState(() => _error = err.toString());
     } finally {

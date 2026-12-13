@@ -1,4 +1,9 @@
+import json
 import random
+import subprocess
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -21,10 +26,12 @@ from math_app.engine.progression import (
     to_topic_progress_out,
 )
 from math_app.engine.qotd import build_qotd_out, get_or_create_qotd, submit_qotd
+from math_app.engine.review import get_next_review_question, list_due_reviews, submit_review_answer
 from math_app.schemas import (
     AnswerFeedbackOut,
     AnswerSubmitRequest,
     ConceptGuideOut,
+    DriveBackupOut,
     ManualStartRequest,
     PlacementAnswerRequest,
     PlacementStartOut,
@@ -33,6 +40,7 @@ from math_app.schemas import (
     QotdOut,
     QotdSubmitOut,
     QuestionOut,
+    ReviewDueOut,
     SandboxRequest,
     SandboxResponse,
     SettingsUpdateRequest,
@@ -40,6 +48,8 @@ from math_app.schemas import (
     TopicProgressOut,
     WorkedExampleStep,
 )
+
+DEFAULT_DRIVE_FOLDER_ID = "1kX9bAZbkxA9WJLp-6dkS5dMivIPze7pR"
 
 router = APIRouter(prefix="/api/v1")
 
@@ -207,7 +217,7 @@ def get_next_practice_question(
     target = streak_target(topic.difficulty_weight)
 
     active = db.query(ActivePracticeQuestion).filter(ActivePracticeQuestion.user_id == profile.id).first()
-    if active is not None and active.topic_id == topic_id and not force_new:
+    if active is not None and active.mode == "practice" and active.topic_id == topic_id and not force_new:
         q = GeneratedQuestion.from_json(active.question_json)
         forfeited = active.forfeited_streak
     else:
@@ -218,6 +228,7 @@ def get_next_practice_question(
             active = ActivePracticeQuestion(
                 user_id=profile.id,
                 topic_id=topic_id,
+                mode="practice",
                 seed=seed,
                 complexity=q.complexity,
                 question_json=q.to_json(),
@@ -226,6 +237,7 @@ def get_next_practice_question(
             db.add(active)
         else:
             active.topic_id = topic_id
+            active.mode = "practice"
             active.seed = seed
             active.complexity = q.complexity
             active.question_json = q.to_json()
@@ -350,3 +362,107 @@ def post_qotd_submit(
         return submit_qotd(db, profile, payload.answer, quiz_date=quiz_date)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/review/due", response_model=list[ReviewDueOut])
+def get_due_reviews(db: Session = Depends(get_db)) -> list[ReviewDueOut]:
+    profile = ensure_profile(db)
+    return list_due_reviews(db, profile)
+
+
+@router.get("/review/next", response_model=QuestionOut)
+def get_review_next(
+    topic_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> QuestionOut:
+    profile = ensure_profile(db)
+    try:
+        return get_next_review_question(db, profile, topic_id=topic_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/review/submit", response_model=AnswerFeedbackOut)
+def post_review_submit(payload: AnswerSubmitRequest, db: Session = Depends(get_db)) -> AnswerFeedbackOut:
+    profile = ensure_profile(db)
+    try:
+        return submit_review_answer(db, profile, payload.answer)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _build_export_payload(db: Session, profile: UserProfile) -> dict:
+    progress_map = ensure_progress_map(db, profile.id)
+    ordered = sorted(list_topics(), key=lambda t: (t.difficulty_weight, t.branch, t.id))
+    attempts = (
+        db.query(QuestionAttempt)
+        .filter(QuestionAttempt.user_id == profile.id)
+        .order_by(QuestionAttempt.id.desc())
+        .limit(100)
+        .all()
+    )
+    return {
+        "exported_at": datetime.now(UTC).isoformat(),
+        "profile": _profile_out(profile).model_dump(),
+        "topics": [to_topic_progress_out(t, progress_map[t.id], progress_map).model_dump() for t in ordered],
+        "recent_attempts": [
+            {
+                "topic_id": a.topic_id,
+                "mode": a.mode,
+                "is_correct": a.is_correct,
+                "rating_before": a.rating_before,
+                "rating_after": a.rating_after,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+            for a in attempts
+        ],
+    }
+
+
+@router.get("/export")
+def export_progress(db: Session = Depends(get_db)) -> dict:
+    profile = ensure_profile(db)
+    return _build_export_payload(db, profile)
+
+
+@router.post("/backup/drive", response_model=DriveBackupOut)
+def backup_to_drive(
+    folder_id: str = Query(default=DEFAULT_DRIVE_FOLDER_ID),
+    db: Session = Depends(get_db),
+) -> DriveBackupOut:
+    profile = ensure_profile(db)
+    payload = _build_export_payload(db, profile)
+    filename = f"math_app_progress_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.json"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir) / filename
+        tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        try:
+            proc = subprocess.run(
+                ["gdrive", "mutate", "upload", str(tmp_path), "--parent", folder_id],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        except FileNotFoundError:
+            return DriveBackupOut(
+                uploaded=False,
+                folder_id=folder_id,
+                filename=filename,
+                message="gdrive CLI is not installed on this host.",
+            )
+        if proc.returncode != 0:
+            return DriveBackupOut(
+                uploaded=False,
+                folder_id=folder_id,
+                filename=filename,
+                message=proc.stderr.strip() or proc.stdout.strip() or "gdrive upload failed.",
+            )
+    return DriveBackupOut(
+        uploaded=True,
+        folder_id=folder_id,
+        filename=filename,
+        message="Progress backup uploaded to Google Drive.",
+    )

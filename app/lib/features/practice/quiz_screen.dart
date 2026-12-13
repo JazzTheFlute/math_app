@@ -8,9 +8,10 @@ import '../../widgets/math_renderer.dart';
 import '../explainer/explainer_screen.dart';
 
 class QuizScreen extends ConsumerStatefulWidget {
-  const QuizScreen({super.key, required this.isQotd});
+  const QuizScreen({super.key, required this.isQotd, this.isReview = false});
 
   final bool isQotd;
+  final bool isReview;
 
   @override
   ConsumerState<QuizScreen> createState() => _QuizScreenState();
@@ -57,6 +58,9 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
           _qotdRecord = qotd;
           _question = qotd.question;
         });
+      } else if (widget.isReview) {
+        final q = await api.fetchNextReview();
+        setState(() => _question = q);
       } else {
         final q = await api.fetchNextPractice(forceNew: forceNew);
         setState(() => _question = q);
@@ -79,12 +83,17 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
       final api = ref.read(apiClientProvider);
       final res = widget.isQotd
           ? await api.submitQotd(ans)
-          : await api.submitPracticeAnswer(ans);
+          : (widget.isReview
+              ? await api.submitReview(ans)
+              : await api.submitPracticeAnswer(ans));
       setState(() => _feedback = res);
       await ref.read(profileProvider.notifier).refreshProfile();
       ref.invalidate(topicsProvider);
       if (widget.isQotd) {
         ref.invalidate(qotdProvider);
+      }
+      if (widget.isReview) {
+        ref.invalidate(dueReviewsProvider);
       }
     } catch (err) {
       setState(() => _error = err.toString());
@@ -266,7 +275,7 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                                 icon: const Icon(Icons.lightbulb_outline),
                                 label: Text(_showHint ? 'Hide Hint' : 'Hint'),
                               ),
-                            if (!widget.isQotd && _feedback == null && _forfeitedSolution == null)
+                            if (!widget.isQotd && !widget.isReview && _feedback == null && _forfeitedSolution == null)
                               TextButton(
                                 onPressed: _submitting ? null : _forfeitAndReveal,
                                 child: const Text('Reveal Solution'),
@@ -370,11 +379,17 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
                               child: Text('• $s'),
                             )),
                         const SizedBox(height: 14),
-                        if (!widget.isQotd)
+                        if (!widget.isQotd && !widget.isReview)
                           FilledButton.icon(
                             onPressed: () => _loadQuestion(forceNew: true),
                             icon: const Icon(Icons.arrow_forward),
                             label: const Text('Next Question'),
+                          ),
+                        if (widget.isReview)
+                          FilledButton.icon(
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.done),
+                            label: const Text('Back to Dashboard'),
                           ),
                       ],
                     ),
@@ -389,7 +404,11 @@ class _QuizScreenState extends ConsumerState<QuizScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isQotd ? 'Question of the Day' : 'Adaptive Practice'),
+        title: Text(
+          widget.isQotd
+              ? 'Question of the Day'
+              : (widget.isReview ? 'Spaced Repetition Review' : 'Adaptive Practice'),
+        ),
       ),
       body: isWide && _showDesktopExplainer && q != null
           ? Row(

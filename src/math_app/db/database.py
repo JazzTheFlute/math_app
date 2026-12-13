@@ -2,7 +2,7 @@ import os
 from collections.abc import Generator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DEFAULT_DATABASE_URL = "sqlite:///./math_app.db"
@@ -34,7 +34,23 @@ def init_db() -> None:
     # Ensure models are imported before metadata creation.
     from math_app.db import models as _models  # noqa: F401
 
-    Base.metadata.create_all(bind=get_engine())
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+
+    # Lightweight additive SQLite column migration for existing local databases.
+    if engine.dialect.name == "sqlite":
+        inspector = inspect(engine)
+        with engine.begin() as conn:
+            if inspector.has_table("topic_progress"):
+                cols = {c["name"] for c in inspector.get_columns("topic_progress")}
+                if "review_interval_days" not in cols:
+                    conn.execute(text("ALTER TABLE topic_progress ADD COLUMN review_interval_days INTEGER DEFAULT 3"))
+                if "next_review_at" not in cols:
+                    conn.execute(text("ALTER TABLE topic_progress ADD COLUMN next_review_at DATETIME"))
+            if inspector.has_table("active_practice_questions"):
+                cols = {c["name"] for c in inspector.get_columns("active_practice_questions")}
+                if "mode" not in cols:
+                    conn.execute(text("ALTER TABLE active_practice_questions ADD COLUMN mode VARCHAR(16) DEFAULT 'practice'"))
 
 
 def get_db() -> Generator[Session, None, None]:

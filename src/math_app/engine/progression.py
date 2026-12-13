@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from sqlalchemy.orm import Session
 
 from math_app.curriculum.tiers import TIER_BASELINE_RATING, difficulty_to_rating
@@ -130,6 +130,8 @@ def apply_answer_progression(
             if prog.streak >= target:
                 if not prog.mastered:
                     newly_mastered = True
+                    prog.review_interval_days = 3
+                    prog.next_review_at = datetime.now(UTC) + timedelta(days=3)
                 prog.mastered = True
                 if profile.active_topic_id == topic_id:
                     next_id = select_next_topic(topic_id, progress_map)

@@ -206,14 +206,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(builder: (_) => const OnboardingScreen()),
-                            );
-                          },
-                          icon: const Icon(Icons.tune),
-                          label: const Text('Re-run Diagnostic or Switch Starting Tier'),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(builder: (_) => const OnboardingScreen()),
+                                );
+                              },
+                              icon: const Icon(Icons.tune),
+                              label: const Text('Re-run Diagnostic or Switch Starting Tier'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _saving
+                                  ? null
+                                  : () async {
+                                      setState(() => _saving = true);
+                                      try {
+                                        final res = await ref.read(apiClientProvider).backupToDrive();
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text(res.message)),
+                                          );
+                                        }
+                                      } catch (err) {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text('Backup failed: $err')),
+                                          );
+                                        }
+                                      } finally {
+                                        if (mounted) setState(() => _saving = false);
+                                      }
+                                    },
+                              icon: const Icon(Icons.cloud_upload_outlined),
+                              label: const Text('Backup Progress to Drive'),
+                            ),
+                          ],
                         ),
                       ],
                     ),

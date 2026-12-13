@@ -8,7 +8,14 @@ import 'models.dart';
 const _serverUrlPrefKey = 'math_app_server_url';
 
 String defaultServerUrl() {
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+  if (kIsWeb) {
+    final origin = Uri.base.origin;
+    if (origin.startsWith('http://') || origin.startsWith('https://')) {
+      return origin;
+    }
+    return 'http://127.0.0.1:8000';
+  }
+  if (defaultTargetPlatform == TargetPlatform.android) {
     // 10.0.2.2 reaches the host machine from an Android emulator; physical phones can configure LAN/Tailscale IP in Settings.
     return 'http://10.0.2.2:8000';
   }
@@ -111,6 +118,21 @@ class QotdNotifier extends AsyncNotifier<QotdModel> {
 }
 
 final qotdProvider = AsyncNotifierProvider<QotdNotifier, QotdModel>(QotdNotifier.new);
+
+class DueReviewsNotifier extends AsyncNotifier<List<ReviewDueModel>> {
+  @override
+  Future<List<ReviewDueModel>> build() async {
+    final api = ref.watch(apiClientProvider);
+    return api.fetchDueReviews();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() => ref.read(apiClientProvider).fetchDueReviews());
+  }
+}
+
+final dueReviewsProvider = AsyncNotifierProvider<DueReviewsNotifier, List<ReviewDueModel>>(DueReviewsNotifier.new);
 
 final topicDetailProvider = FutureProvider.family<TopicDetailModel, String>((ref, topicId) async {
   final api = ref.watch(apiClientProvider);

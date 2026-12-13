@@ -167,4 +167,29 @@ class MathApiClient {
     ) as Map<String, dynamic>;
     return AnswerFeedbackModel.fromJson(data);
   }
+
+  Future<List<ReviewDueModel>> fetchDueReviews() async {
+    final data = await _request('GET', '/api/v1/review/due') as List<dynamic>;
+    return data.map((e) => ReviewDueModel.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<QuestionModel> fetchNextReview({String? topicId}) async {
+    final query = topicId != null ? '?topic_id=$topicId' : '';
+    final data = await _request('GET', '/api/v1/review/next$query') as Map<String, dynamic>;
+    return QuestionModel.fromJson(data);
+  }
+
+  Future<AnswerFeedbackModel> submitReview(String answer) async {
+    final data = await _request(
+      'POST',
+      '/api/v1/review/submit',
+      body: {'answer': answer},
+    ) as Map<String, dynamic>;
+    return AnswerFeedbackModel.fromJson(data);
+  }
+
+  Future<DriveBackupModel> backupToDrive() async {
+    final data = await _request('POST', '/api/v1/backup/drive') as Map<String, dynamic>;
+    return DriveBackupModel.fromJson(data);
+  }
 }

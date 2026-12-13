@@ -123,6 +123,7 @@ void main() {
         overrides: [
           topicsProvider.overrideWith(() => _FakeTopicsNotifier(mockTopics)),
           qotdProvider.overrideWith(() => _FakeQotdNotifier(mockQotd)),
+          dueReviewsProvider.overrideWith(() => _FakeDueReviewsNotifier()),
         ],
         child: MaterialApp(home: HomeScreen(profile: profile)),
       ),
@@ -149,4 +150,9 @@ class _FakeQotdNotifier extends QotdNotifier {
   final QotdModel _qotd;
   @override
   Future<QotdModel> build() async => _qotd;
+}
+
+class _FakeDueReviewsNotifier extends DueReviewsNotifier {
+  @override
+  Future<List<ReviewDueModel>> build() async => const [];
 }
