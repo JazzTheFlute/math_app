@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Math App</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --border: #dfe3ee;
+      --text: #161b26;
+      --muted: #5a6478;
+      --primary: #3f51b5;
+      --primary-fg: #ffffff;
+      --ok: #1b8a4b;
+      --err: #c62828;
+      --warn: #b45309;
+      --chip: #eef1f9;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #10131a;
+        --card: #181d27;
+        --border: #2a3142;
+        --text: #eef1f7;
+        --muted: #9aa4b8;
+        --primary: #6c7ef5;
+        --primary-fg: #ffffff;
+        --ok: #34d399;
+        --err: #f87171;
+        --warn: #fbbf24;
+        --chip: #222938;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+    .container { max-width: 980px; margin: 0 auto; padding: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .badge { display: inline-block; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--chip); border: 1px solid var(--border); }
+    .label { font-size: 12px; font-weight: 600; color: var(--primary); text-transform: uppercase; letter-spacing: 0.03em; }
+    .muted { color: var(--muted); font-size: 13px; }
+    h1, h2, h3 { margin: 0 0 8px 0; }
+    button { cursor: pointer; font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+    button:hover { border-color: var(--primary); }
+    button.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 600; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    input[type="text"] { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
+    .progress { width: 100%; height: 8px; background: var(--chip); border-radius: 999px; overflow: hidden; margin: 8px 0; }
+    .progress > div { height: 100%; background: var(--primary); transition: width 0.2s ease; }
+    .symbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .symbar button { padding: 4px 10px; font-family: monospace; font-size: 13px; background: var(--chip); }
+    .box { padding: 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); margin-top: 10px; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <div id="app" class="container">Loading Math App...</div>
+  <script>
+    const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+    async function api(method, path, body) {
+      const res = await fetch(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch {}
+      if (!res.ok) throw new Error((data && data.detail) || `HTTP ${res.status}`);
+      return data;
+    }
+
+    const state = {
+      profile: null,
+      topics: [],
+      qotd: null,
+      dueReviews: [],
+      tab: "dashboard", // dashboard | tree | settings
+      error: null,
+      placement: null, // { session_id, step, max_steps, estimated_rating, tier_status, question, last_feedback, last_is_correct }
+      quiz: null, // { mode: "practice"|"qotd"|"review", question, feedback, showHint, revealedSolution, showExplainer, detail }
+      explainerDetail: null,
+      explainerSteps: 1,
+      sandboxOp: "simplify",
+      sandboxInput: "",
+      sandboxRes: null,
+      sandboxErr: null,
+      showOnboardingOverride: false
+    };
+
+    async function loadHomeData() {
+      state.error = null;
+      try {
+        const [profile, topics, qotd, dueReviews] = await Promise.all([
+          api("GET", "/api/v1/profile"),
+          api("GET", "/api/v1/topics"),
+          api("GET", "/api/v1/qotd"),
+          api("GET", "/api/v1/review/due")
+        ]);
+        state.profile = profile;
+        state.topics = topics;
+        state.qotd = qotd;
+        state.dueReviews = dueReviews;
+      } catch (e) {
+        state.error = e.message;
+      }
+      render();
+    }
+
+    async function startPlacement() {
+      state.error = null;
+      try {
+        state.placement = await api("POST", "/api/v1/placement/start?max_steps=10");
+        render();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function submitPlacement(action) {
+      const pl = state.placement;
+      const ansEl = document.getElementById("plAns");
+      const ans = ansEl ? ansEl.value.trim() : "";
+      if (action === "submit" && !ans) return;
+      try {
+        const step = await api("POST", `/api/v1/placement/${pl.session_id}/answer`, {
+          action,
+          answer: action === "submit" ? ans : null
+        });
+        if (step.completed) {
+          state.placement = null;
+          state.showOnboardingOverride = false;
+          await loadHomeData();
+        } else {
+          state.placement = step;
+          render();
+        }
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function selectManualTier(tier) {
+      try {
+        await api("POST", "/api/v1/onboarding/manual", { tier });
+        state.placement = null;
+        state.showOnboardingOverride = false;
+        await loadHomeData();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function openQuiz(mode, forceNew = false) {
+      state.error = null;
+      try {
+        let q = null;
+        let qotdObj = null;
+        if (mode === "qotd") {
+          qotdObj = await api("GET", "/api/v1/qotd");
+          q = qotdObj.question;
+        } else if (mode === "review") {
+          q = await api("GET", "/api/v1/review/next");
+        } else {
+          q = await api("GET", `/api/v1/practice/next?force_new=${forceNew}`);
+        }
+        state.quiz = {
+          mode,
+          question: q,
+          qotdObj,
+          feedback: null,
+          showHint: false,
+          revealedSolution: null,
+          showExplainer: false,
+          detail: null
+        };
+        render();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function submitQuiz() {
+      const qz = state.quiz;
+      const ans = (document.getElementById("qAns")?.value || "").trim();
+      if (!ans) return;
+      try {
+        const endpoint = qz.mode === "qotd" ? "/api/v1/qotd/submit" : (qz.mode === "review" ? "/api/v1/review/submit" : "/api/v1/practice/submit");
+        qz.feedback = await api("POST", endpoint, { answer: ans });
+        await loadHomeData();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function forfeitSolution() {
+      if (!confirm("Viewing general concepts is always free, but revealing the exact solution to this active question forfeits streak credit for this problem. Reveal?")) return;
+      try {
+        state.quiz.revealedSolution = await api("POST", "/api/v1/practice/forfeit-solution");
+        render();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function openExplainer(topicId, inline = false) {
+      try {
+        const detail = await api("GET", `/api/v1/topics/${topicId}`);
+        state.explainerSteps = 1;
+        state.sandboxRes = null;
+        state.sandboxErr = null;
+        if (inline && state.quiz) {
+          state.quiz.detail = detail;
+          state.quiz.showExplainer = !state.quiz.showExplainer;
+        } else {
+          state.explainerDetail = detail;
+        }
+        render();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function runSandbox(exprOverride) {
+      const expr = (exprOverride ?? document.getElementById("sbInput")?.value ?? "").trim();
+      if (!expr) return;
+      state.sandboxInput = expr;
+      state.sandboxErr = null;
+      try {
+        state.sandboxRes = await api("POST", "/api/v1/sandbox/evaluate", { expression: expr, operation: state.sandboxOp });
+      } catch (e) { state.sandboxErr = e.message; }
+      render();
+    }
+
+    async function focusTopic(topicId) {
+      try {
+        await api("POST", `/api/v1/topics/${topicId}/select`);
+        await loadHomeData();
+        await openQuiz("practice");
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    async function updateSetting(patch) {
+      try {
+        state.profile = await api("PATCH", "/api/v1/settings", patch);
+        render();
+      } catch (e) { state.error = e.message; render(); }
+    }
+
+    function insertSym(id, tok) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const start = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? el.value.length;
+      el.value = el.value.slice(0, start) + tok + el.value.slice(end);
+      el.focus();
+      el.setSelectionRange(start + tok.length, start + tok.length);
+    }
+
+    function renderConceptCard(detail, inline) {
+      const g = detail.concept_guide;
+      const shown = Math.min(state.explainerSteps, g.worked_example_steps.length);
+      return `
+        <div class="card">
+          <div class="between">
+            <div>
+              <div class="label">${esc(g.tier)} • ${esc(g.branch)} • d=${g.difficulty_weight}</div>
+              <h3>${esc(g.title)} — Concept Deep-Dive</h3>
+            </div>
+            ${!inline ? `<button onclick="state.explainerDetail=null;render()">Back</button>` : ""}
+          </div>
+          <div class="box"><strong>Core Intuition</strong><div>${esc(g.intuition)}</div></div>
+          <div class="box">
+            <strong>Key Rules</strong>
+            ${g.rules_latex.map(r => `<div class="mono" style="margin-top:6px;">${esc(r)}</div>`).join("")}
+          </div>
+          <div class="box">
+            <strong>Worked Example:</strong> ${esc(g.worked_example_problem)}
+            ${g.worked_example_steps.slice(0, shown).map((st, idx) => `
+              <div style="margin-top:8px;"><strong>Step ${idx + 1}:</strong> ${esc(st.explanation)}<div class="mono">${esc(st.math_latex)}</div></div>
+            `).join("")}
+            ${shown < g.worked_example_steps.length ? `<div style="margin-top:10px;"><button onclick="state.explainerSteps++;render()">Reveal Next Step</button></div>` : ""}
+          </div>
+          <div class="box">
+            <strong>Common Pitfalls</strong>
+            <ul style="margin:6px 0 0 18px;padding:0;">${g.common_pitfalls.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+          </div>
+          <div class="box">
+            <strong>Interactive SymPy Sandbox</strong>
+            <div class="row" style="margin:8px 0;">
+              ${g.sandbox_examples.map(ex => `<button onclick="runSandbox('${esc(ex)}')" class="mono" style="font-size:12px;">${esc(ex)}</button>`).join("")}
+            </div>
+            <div class="row" style="margin-bottom:8px;">
+              ${["simplify","factor","expand","evaluate"].map(op => `<button class="${state.sandboxOp===op?"primary":""}" onclick="state.sandboxOp='${op}';render()">${op}</button>`).join("")}
+            </div>
+            <div class="row">
+              <input id="sbInput" type="text" style="flex:1;min-width:180px;" value="${esc(state.sandboxInput)}" placeholder="e.g. (x+2)^2 or diff(x^3, x)" onkeydown="if(event.key==='Enter')runSandbox()" />
+              <button class="primary" onclick="runSandbox()">Run</button>
+            </div>
+            ${state.sandboxErr ? `<div class="err" style="margin-top:8px;">${esc(state.sandboxErr)}</div>` : ""}
+            ${state.sandboxRes ? `<div style="margin-top:8px;">Result (${esc(state.sandboxRes.operation)}): <span class="mono" style="font-weight:700;">${esc(state.sandboxRes.result)}</span></div>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById("app");
+      const errBanner = state.error ? `<div class="card" style="border-color:var(--err);"><span class="err">${esc(state.error)}</span></div>` : "";
+      if (!state.profile) {
+        root.innerHTML = errBanner + `<div class="card">Connecting to FastAPI backend...</div>`;
+        return;
+      }
+
+      if (!state.profile.is_onboarded || state.showOnboardingOverride) {
+        if (state.placement) {
+          const pl = state.placement;
+          root.innerHTML = errBanner + `
+            <div class="card">
+              <div class="between">
+                <h3>Diagnostic Question ${pl.step} of ${pl.max_steps}</h3>
+                <span class="badge">Est: ${esc(pl.tier_status.sub_level)}</span>
+              </div>
+              <div class="progress"><div style="width:${(pl.step / pl.max_steps) * 100}%"></div></div>
+              ${pl.last_feedback ? `<div class="box">Previous: ${esc(pl.last_feedback)}</div>` : ""}
+              <div class="label" style="margin-top:12px;">${esc(pl.question.tier)} • ${esc(pl.question.topic_title)}</div>
+              <h2 style="margin-top:6px;">${esc(pl.question.prompt_text)}</h2>
+              <input id="plAns" type="text" placeholder="Enter answer..." onkeydown="if(event.key==='Enter')submitPlacement('submit')" />
+              <div class="row" style="margin-top:12px;">
+                <button class="primary" onclick="submitPlacement('submit')">Submit Answer</button>
+                <button onclick="submitPlacement('idk')">I haven't learned this yet</button>
+              </div>
+            </div>
+          `;
+          return;
+        }
+        const tiers = [
+          ["Foundations", "~200", "Elementary Arithmetic & Number Sense"],
+          ["Intermediate", "~700", "Pre-Algebra, Algebra I & Euclidean Geometry"],
+          ["Advanced", "~1300", "Algebra II, Trigonometry & Pre-Calculus"],
+          ["Undergraduate", "~1900", "University Calculus, Linear Algebra & Stats"],
+          ["Olympiad", "~2500+", "Contest Math & Proof-Level Analysis"]
+        ];
+        root.innerHTML = errBanner + `
+          <div class="card">
+            <div class="between">
+              <h1>Math App — Find Your Starting Level</h1>
+              ${state.profile.is_onboarded ? `<button onclick="state.showOnboardingOverride=false;render()">Cancel</button>` : ""}
+            </div>
+            <p class="muted">Let the adaptive diagnostic gauge your level, or pick a starting tier directly.</p>
+            <div class="box">
+              <h3>Adaptive Placement Quiz</h3>
+              <p class="muted">10 adaptive questions across topics with an "I haven't learned this yet" option.</p>
+              <button class="primary" onclick="startPlacement()">Gauge My Level</button>
+            </div>
+            <h3 style="margin-top:16px;">Or Select a Starting Tier</h3>
+            <div class="grid-2">
+              ${tiers.map(([n, r, eq]) => `
+                <button style="text-align:left;" onclick="selectManualTier('${n}')">
+                  <strong>${n}</strong> <span class="badge">${r}</span><br/>
+                  <span class="muted">${eq}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.explainerDetail) {
+        root.innerHTML = errBanner + renderConceptCard(state.explainerDetail, false);
+        return;
+      }
+
+      if (state.quiz) {
+        const qz = state.quiz;
+        const q = qz.question;
+        const streak = qz.feedback ? qz.feedback.topic_streak : (q.streak ?? 0);
+        const target = qz.feedback ? qz.feedback.streak_target : (q.streak_target ?? 3);
+        const qotdDone = qz.mode === "qotd" && qz.qotdObj?.completed && !qz.feedback;
+        const title = qz.mode === "qotd" ? "Question of the Day" : (qz.mode === "review" ? "Spaced Repetition Review" : "Adaptive Practice");
+        root.innerHTML = errBanner + `
+          <div class="card between">
+            <button onclick="state.quiz=null;render()">← Dashboard</button>
+            <strong>${title}</strong>
+            <button onclick="openExplainer('${q.topic_id}', true)">${qz.showExplainer ? "Hide Concept" : "Explain Concept"}</button>
+          </div>
+          <div class="${qz.showExplainer ? "grid-2" : ""}">
+            <div class="card">
+              <div class="between">
+                <span class="label">${esc(q.tier)} • ${esc(q.topic_title)}</span>
+                <span class="badge">Streak ${streak} / ${target}</span>
+              </div>
+              <div class="progress"><div style="width:${Math.min(100, (streak / target) * 100)}%"></div></div>
+              <h2 style="margin-top:10px;">${esc(q.prompt_text)}</h2>
+              ${qotdDone ? `
+                <div class="box">
+                  <div class="${qz.qotdObj.is_correct ? "ok" : "err"}">${qz.qotdObj.is_correct ? "Solved Today!" : "Attempted Today"}</div>
+                  <div>Your answer: <span class="mono">${esc(qz.qotdObj.submitted_answer)}</span> • Expected: <span class="mono">${esc(qz.qotdObj.expected_answer)}</span></div>
+                  <ul style="margin:6px 0 0 18px;">${qz.qotdObj.solution_steps.map(s => `<li>${esc(s)}</li>`).join("")}</ul>
+                </div>
+              ` : (!qz.feedback ? `
+                <div class="symbar" style="margin-top:12px;">
+                  ${["^","/","sqrt(","(",")","<=",">=",",","-"].map(sym => `<button onclick="insertSym('qAns','${sym}')">${esc(sym)}</button>`).join("")}
+                </div>
+                <input id="qAns" type="text" placeholder="Enter answer (e.g. 3/4, (x-2)(x+3), x >= -3)" onkeydown="if(event.key==='Enter')submitQuiz()" />
+                <div class="row" style="margin-top:12px;">
+                  <button class="primary" onclick="submitQuiz()">Submit Answer</button>
+                  <button onclick="state.quiz.showHint=!state.quiz.showHint;render()">${qz.showHint ? "Hide Hint" : "Hint"}</button>
+                  ${qz.mode === "practice" && !qz.revealedSolution ? `<button onclick="forfeitSolution()">Reveal Solution</button>` : ""}
+                </div>
+              ` : "")}
+              ${qz.showHint && q.hint && !qz.feedback ? `<div class="box">Hint: ${esc(q.hint)}</div>` : ""}
+              ${qz.revealedSolution && !qz.feedback ? `<div class="box"><strong>Solution (streak forfeited for this question):</strong> <span class="mono">${esc(qz.revealedSolution.expected_answer)}</span><ul style="margin:6px 0 0 18px;">${qz.revealedSolution.solution_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>` : ""}
+              ${qz.feedback ? `
+                <div class="box">
+                  <div class="${qz.feedback.is_correct ? "ok" : "err"}">${esc(qz.feedback.feedback_message)}</div>
+                  <div style="margin-top:6px;">Expected: <span class="mono">${esc(qz.feedback.expected_answer)}</span></div>
+                  <div class="muted" style="margin-top:4px;">${esc(qz.feedback.tier_status.sub_level)} (${Math.round(qz.feedback.rating_before)} → ${Math.round(qz.feedback.rating_after)}) • ${esc(qz.feedback.tier_status.academic_equivalent)}</div>
+                  ${qz.feedback.advanced_to_topic_id ? `<div class="ok" style="margin-top:8px;">Topic Mastered! Advancing to: ${esc(qz.feedback.next_topic_title)}</div>` : ""}
+                  <ul style="margin:8px 0 0 18px;">${qz.feedback.solution_steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ul>
+                  <div style="margin-top:10px;">
+                    ${qz.mode === "practice" ? `<button class="primary" onclick="openQuiz('practice', true)">Next Question</button>` : `<button class="primary" onclick="state.quiz=null;render()">Done</button>`}
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+            ${qz.showExplainer && qz.detail ? renderConceptCard(qz.detail, true) : ""}
+          </div>
+        `;
+        return;
+      }
+
+      const p = state.profile;
+      const tier = p.tier_status;
+      const active = state.topics.find(t => t.topic_id === p.active_topic_id) || state.topics[0];
+      const nav = `
+        <div class="card between">
+          <div class="row">
+            <strong>Math App</strong>
+            <span class="badge">🔥 ${p.daily_streak}d QotD</span>
+            <span class="badge">${esc(tier.sub_level)}</span>
+          </div>
+          <div class="row">
+            <button class="${state.tab==="dashboard"?"primary":""}" onclick="state.tab='dashboard';render()">Dashboard</button>
+            <button class="${state.tab==="tree"?"primary":""}" onclick="state.tab='tree';render()">Skill Tree</button>
+            <button class="${state.tab==="settings"?"primary":""}" onclick="state.tab='settings';render()">Settings</button>
+          </div>
+        </div>
+      `;
+
+      if (state.tab === "settings") {
+        root.innerHTML = errBanner + nav + `
+          <div class="card">
+            <h2>Settings</h2>
+            <div class="box">
+              <strong>Wrong-Answer Streak Behavior</strong>
+              <p class="muted">Soft Step-Back (-1) is default; Strict Reset drops streak to 0.</p>
+              <div class="row">
+                <button class="${p.streak_reset_mode==="soft"?"primary":""}" onclick="updateSetting({streak_reset_mode:'soft'})">Soft Step-Back (-1)</button>
+                <button class="${p.streak_reset_mode==="strict"?"primary":""}" onclick="updateSetting({streak_reset_mode:'strict'})">Strict Reset (0)</button>
+              </div>
+            </div>
+            <div class="box">
+              <strong>Display Name</strong>
+              <div class="row" style="margin-top:8px;">
+                <input id="nameIn" type="text" style="flex:1;min-width:180px;" value="${esc(p.display_name)}" />
+                <button class="primary" onclick="updateSetting({display_name:document.getElementById('nameIn').value})">Save</button>
+              </div>
+            </div>
+            <div class="box">
+              <button onclick="state.showOnboardingOverride=true;state.placement=null;render()">Re-run Diagnostic or Switch Starting Tier</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.tab === "tree") {
+        const order = ["Foundations","Intermediate","Advanced","Undergraduate","Olympiad"];
+        const titleById = Object.fromEntries(state.topics.map(t => [t.topic_id, t.title]));
+        root.innerHTML = errBanner + nav + order.map(tName => {
+          const items = state.topics.filter(t => t.tier === tName);
+          if (!items.length) return "";
+          const cleared = items.filter(t => t.mastered || t.placed_cleared).length;
+          return `
+            <div class="card">
+              <div class="between" style="margin-bottom:10px;">
+                <h3>${tName}</h3>
+                <span class="badge">${cleared} / ${items.length} cleared</span>
+              </div>
+              <div class="grid-3">
+                ${items.map(t => {
+                  const isAct = t.topic_id === p.active_topic_id;
+                  const status = t.mastered ? "Mastered" : (t.placed_cleared ? "Cleared" : (isAct ? "Active" : (t.unlocked ? "Unlocked" : "Locked")));
+                  const prereqs = t.prerequisites.length ? t.prerequisites.map(id => titleById[id] || id).join(", ") : "None (Entry)";
+                  return `
+                    <div class="box" style="margin:0;${isAct?"border-color:var(--primary);border-width:2px;":""}">
+                      <div class="label">${esc(t.branch)} • d=${t.difficulty_weight} • ${status}</div>
+                      <div style="font-weight:700;margin:4px 0;">${esc(t.title)}</div>
+                      <div class="muted">Streak ${t.streak}/${t.streak_target} • Prereqs: ${esc(prereqs)}</div>
+                      <div class="row" style="margin-top:10px;">
+                        <button onclick="openExplainer('${t.topic_id}', false)">Explain</button>
+                        ${t.unlocked ? `<button class="primary" onclick="focusTopic('${t.topic_id}')">${isAct?"Practice":"Focus"}</button>` : ""}
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          `;
+        }).join("");
+        return;
+      }
+
+      root.innerHTML = errBanner + nav + `
+        <div class="card">
+          <div class="between">
+            <h2>${esc(tier.sub_level)}</h2>
+            <span class="badge">Rating ${Math.round(tier.rating)}</span>
+          </div>
+          <div class="muted">Academic Standard Equivalent: ${esc(tier.academic_equivalent)}</div>
+          <div class="progress"><div style="width:${Math.round(tier.progress_in_tier * 100)}%"></div></div>
+          ${tier.next_tier ? `<div class="muted">Next milestone: ${esc(tier.next_tier)} (${Math.round(tier.next_tier_rating)})</div>` : ""}
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="between">
+              <h3>Question of the Day</h3>
+              <span class="badge">${state.qotd?.completed ? (state.qotd.is_correct ? "Solved" : "Attempted") : "Ready"}</span>
+            </div>
+            <p class="muted">Topic: ${esc(state.qotd?.question?.topic_title)} • Counts toward mastery & daily streak</p>
+            <button class="primary" onclick="openQuiz('qotd')">${state.qotd?.completed ? "Review Today's Quiz" : "Solve Today's Quiz"}</button>
+          </div>
+          ${active ? `
+            <div class="card">
+              <div class="label">Current Focus • ${esc(active.branch)} (d=${active.difficulty_weight})</div>
+              <h3>${esc(active.title)}</h3>
+              <div class="muted">Mastery Streak: ${active.streak} / ${active.streak_target} consecutive correct</div>
+              <div class="progress"><div style="width:${Math.min(100, (active.streak / active.streak_target) * 100)}%"></div></div>
+              <div class="row" style="margin-top:10px;">
+                <button class="primary" onclick="openQuiz('practice')">Practice Endless Mode</button>
+                <button onclick="openExplainer('${active.topic_id}', false)">Concept Deep-Dive</button>
+              </div>
+            </div>
+          ` : ""}
+        </div>
+        ${state.dueReviews.length ? `
+          <div class="card between">
+            <div><strong>Spaced Repetition Review (${state.dueReviews.length} due):</strong> <span class="muted">Next up: ${esc(state.dueReviews[0].title)}</span></div>
+            <button class="primary" onclick="openQuiz('review')">Start Quick Review</button>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    loadHomeData();
+  </script>
+</body>
+</html>

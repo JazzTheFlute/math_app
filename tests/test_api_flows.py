@@ -191,3 +191,7 @@ def test_curriculum_covers_all_five_tiers_and_review_export(client: TestClient) 
     exported = client.get("/api/v1/export")
     assert exported.status_code == 200
     assert len(exported.json()["topics"]) == 20
+
+    root_html = client.get("/")
+    assert root_html.status_code == 200
+    assert ("Math App" in root_html.text) or ("math_app_client" in root_html.text)

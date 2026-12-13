@@ -85,7 +85,10 @@ def _resolve_web_dir() -> Path:
     override = os.environ.get("MATH_APP_WEB_DIR")
     if override:
         return Path(override)
-    return Path(__file__).resolve().parents[2] / "app" / "build" / "web"
+    flutter_web = Path(__file__).resolve().parents[2] / "app" / "build" / "web"
+    if flutter_web.is_dir():
+        return flutter_web
+    return Path(__file__).resolve().parent / "static"
 
 
 _WEB_DIR = _resolve_web_dir()
